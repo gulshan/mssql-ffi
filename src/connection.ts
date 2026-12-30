@@ -5,7 +5,6 @@ import type { DecodeOptions } from './decode.ts';
 import { lease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import { Mutex } from './mutex.ts';
-import { PreparedStatement } from './prepared.ts';
 import type { ProcCache } from './proc.ts';
 import { SyncQueryable } from './queryable.ts';
 import { runTransaction, Transaction } from './transaction.ts';
@@ -43,8 +42,7 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
   static {
     leaseOf = (conn, signal) => conn.lease(signal);
     resetOf = (conn) => {
-      for (const ps of conn.#prepared) ps.markFreed();
-      conn.#prepared.clear();
+      conn.dropPrepared();
       return conn.#channel.call('reset', undefined);
     };
     // shortcut: a batch that leaves its own transaction open keeps its locks until the connection
@@ -57,7 +55,6 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
   readonly #mutex = new Mutex();
   readonly #decode: DecodeOptions;
   readonly #procs: ProcCache = new Map();
-  readonly #prepared = new Set<PreparedStatement>();
 
   private constructor(channel: Channel, options: ConnectionOptions) {
     super();
@@ -119,33 +116,6 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
     return this.#channel.closed;
   }
 
-  #track(id: number, sql: string): PreparedStatement {
-    const ps = new PreparedStatement(
-      sql,
-      id,
-      (s) => this.lease(s),
-      () => this.leaseSync(),
-      (p) => this.#prepared.delete(p),
-    );
-    this.#prepared.add(ps);
-    return ps;
-  }
-
-  /** Prepares a statement for repeated execution. Free it (or `await using` it) when done. */
-  async prepare(sql: string): Promise<PreparedStatement> {
-    using l = await this.lease();
-    return this.#track(await l.channel.call('prepare', { sql }), sql);
-  }
-
-  /**
-   * Blocking `prepare`. **Blocks the calling thread.** Free the statement (or `using` it)
-   * when done.
-   */
-  prepareSync(sql: string): PreparedStatement {
-    using l = this.leaseSync();
-    return this.#track(l.channel.callSync('prepare', { sql }), sql);
-  }
-
   /**
    * Starts a transaction. The connection is reserved for it until commit/rollback:
    * run its statements through the returned Transaction.
@@ -204,8 +174,7 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
 
   /** Closes the connection. Statements still queued are rejected; an open transaction rolls back. */
   async close(): Promise<void> {
-    for (const ps of this.#prepared) ps.markFreed();
-    this.#prepared.clear();
+    this.dropPrepared();
     await this.#channel.close();
   }
 
@@ -217,10 +186,7 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
     try {
       this.#channel.closeSync();
     } finally {
-      if (this.#channel.closed) {
-        for (const ps of this.#prepared) ps.markFreed();
-        this.#prepared.clear();
-      }
+      if (this.#channel.closed) this.dropPrepared();
     }
   }
 

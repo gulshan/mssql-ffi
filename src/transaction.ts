@@ -4,7 +4,7 @@ import { lease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import { Mutex } from './mutex.ts';
 import type { Release } from './mutex.ts';
-import { PreparedStatement } from './prepared.ts';
+import type { PreparedStatement } from './prepared.ts';
 import { SyncQueryable } from './queryable.ts';
 import type { TransactionOptions } from './types.ts';
 
@@ -27,7 +27,6 @@ export async function runTransaction<R>(
 export class Transaction extends SyncQueryable implements AsyncDisposable, Disposable {
   readonly #outer: Lease;
   readonly #mutex = new Mutex();
-  readonly #prepared = new Set<PreparedStatement>();
   #state: 'active' | 'committed' | 'rolled back' = 'active';
 
   private constructor(outer: Lease) {
@@ -90,30 +89,6 @@ export class Transaction extends SyncQueryable implements AsyncDisposable, Dispo
     return release;
   }
 
-  #track(id: number, sql: string): PreparedStatement {
-    const ps = new PreparedStatement(
-      sql,
-      id,
-      (s) => this.lease(s),
-      () => this.leaseSync(),
-      (p) => this.#prepared.delete(p),
-    );
-    this.#prepared.add(ps);
-    return ps;
-  }
-
-  /** Prepares a statement that is freed when the transaction ends. */
-  async prepare(sql: string): Promise<PreparedStatement> {
-    using l = await this.lease();
-    return this.#track(await l.channel.call('prepare', { sql }), sql);
-  }
-
-  /** Blocking `prepare`. **Blocks the calling thread.** */
-  prepareSync(sql: string): PreparedStatement {
-    using l = this.leaseSync();
-    return this.#track(l.channel.callSync('prepare', { sql }), sql);
-  }
-
   commit(): Promise<void> {
     return this.#end(true);
   }
@@ -135,10 +110,7 @@ export class Transaction extends SyncQueryable implements AsyncDisposable, Dispo
   /** Marks the end and detaches the transaction's prepared statements. */
   #finish(commit: boolean): PreparedStatement[] {
     this.#state = commit ? 'committed' : 'rolled back';
-    const prepared = [...this.#prepared];
-    for (const ps of prepared) ps.markFreed();
-    this.#prepared.clear();
-    return prepared;
+    return this.dropPrepared();
   }
 
   async #end(commit: boolean): Promise<void> {

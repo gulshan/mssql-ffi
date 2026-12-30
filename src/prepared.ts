@@ -1,10 +1,41 @@
 // prepared.ts - a statement prepared once and executed many times.
-import { toQueryResult } from './collect.ts';
+import { Collector, toQueryResult } from './collect.ts';
+import type { Collected } from './collect.ts';
 import type { Lease } from './lease.ts';
-import { runPrepared, runPreparedSync } from './queryable.ts';
+import { encodeParams } from './params.ts';
 import { combine } from './stream.ts';
 import { traced, tracedSync } from './trace.ts';
 import type { Param, QueryOptions, QueryResult, Row, SyncQueryOptions } from './types.ts';
+
+/** Runs a prepared statement and returns row objects per result set. */
+async function runPrepared(
+  lease: Lease,
+  id: number,
+  params: readonly Param[] | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Collected<Row>> {
+  const collector = Collector.rows(lease.decode);
+  const args = { id, params: encodeParams(params) };
+  return collector.finish(
+    await lease.channel.call('prepared.query', args, signal, collector.onPartial),
+  );
+}
+
+/** Runs a prepared statement with a blocking call. */
+function runPreparedSync(
+  lease: Lease,
+  id: number,
+  params: readonly Param[] | undefined,
+  timeoutMs: number | undefined,
+): Collected<Row> {
+  const collector = Collector.rows(lease.decode);
+  const wire = lease.channel.callSync(
+    'prepared.query',
+    { id, params: encodeParams(params) },
+    { timeoutMs, onPartial: collector.onPartial },
+  );
+  return collector.finish(wire);
+}
 
 export class PreparedStatement implements AsyncDisposable, Disposable {
   readonly sql: string;

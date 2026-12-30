@@ -3,6 +3,7 @@ import { Collector, toQueryResult } from './collect.ts';
 import type { Collected } from './collect.ts';
 import type { Lease } from './lease.ts';
 import { encodeParams } from './params.ts';
+import { PreparedStatement } from './prepared.ts';
 import { buildProcCall, PROC_META_SQL, procInfoFrom, toProcResult } from './proc.ts';
 import type { ProcParamInfo } from './proc.ts';
 import type { Partial } from './protocol.ts';
@@ -45,18 +46,6 @@ export function runQuery(
 ): Promise<Collected<Row>> {
   return collect(Collector.rows(lease.decode), (onPartial) =>
     lease.channel.call('query', { sql, params: encodeParams(params) }, signal, onPartial),
-  );
-}
-
-/** Runs a prepared statement and returns row objects per result set. */
-export function runPrepared(
-  lease: Lease,
-  id: number,
-  params: readonly Param[] | undefined,
-  signal: AbortSignal | undefined,
-): Promise<Collected<Row>> {
-  return collect(Collector.rows(lease.decode), (onPartial) =>
-    lease.channel.call('prepared.query', { id, params: encodeParams(params) }, signal, onPartial),
   );
 }
 
@@ -175,22 +164,6 @@ export function runQuerySync<R extends Row | Value[]>(
   return collector.finish(wire);
 }
 
-/** Runs a prepared statement with a blocking call. */
-export function runPreparedSync(
-  lease: Lease,
-  id: number,
-  params: readonly Param[] | undefined,
-  timeoutMs: number | undefined,
-): Collected<Row> {
-  const collector = Collector.rows(lease.decode);
-  const wire = lease.channel.callSync(
-    'prepared.query',
-    { id, params: encodeParams(params) },
-    { timeoutMs, onPartial: collector.onPartial },
-  );
-  return collector.finish(wire);
-}
-
 /** Procedure metadata from the cache, or looked up now (a lookup in flight is not waited for). */
 function procInfoSync(lease: Lease, name: string, timeoutMs: number | undefined): ProcParamInfo {
   const key = procKey(name);
@@ -209,8 +182,48 @@ function procInfoSync(lease: Lease, name: string, timeoutMs: number | undefined)
  * `ConnectionBusyError` while an async operation, a stream or a transaction holds it.
  */
 export abstract class SyncQueryable extends Queryable {
+  readonly #prepared = new Set<PreparedStatement>();
+
   /** Exclusive access to the connection right now, or ConnectionBusyError. */
   protected abstract leaseSync(): Lease;
+
+  #track(id: number, sql: string): PreparedStatement {
+    const ps = new PreparedStatement(
+      sql,
+      id,
+      (s) => this.lease(s),
+      () => this.leaseSync(),
+      (p) => this.#prepared.delete(p),
+    );
+    this.#prepared.add(ps);
+    return ps;
+  }
+
+  /** Marks every prepared statement freed and forgets it, returning them. */
+  protected dropPrepared(): PreparedStatement[] {
+    const prepared = [...this.#prepared];
+    for (const ps of prepared) ps.markFreed();
+    this.#prepared.clear();
+    return prepared;
+  }
+
+  /**
+   * Prepares a statement for repeated execution. Free it (or `await using` it) when done.
+   * One prepared in a transaction is freed when the transaction ends.
+   */
+  async prepare(sql: string): Promise<PreparedStatement> {
+    using l = await this.lease();
+    return this.#track(await l.channel.call('prepare', { sql }), sql);
+  }
+
+  /**
+   * Blocking `prepare`. **Blocks the calling thread.** Free the statement (or `using` it)
+   * when done. One prepared in a transaction is freed when the transaction ends.
+   */
+  prepareSync(sql: string): PreparedStatement {
+    using l = this.leaseSync();
+    return this.#track(l.channel.callSync('prepare', { sql }), sql);
+  }
 
   /** Blocking `query`. **Blocks the calling thread.** */
   querySync<T = Row>(
