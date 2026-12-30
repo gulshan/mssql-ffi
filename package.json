@@ -37,10 +37,11 @@
     "probe": "node --env-file-if-exists=.env scripts/probe.ts",
     "demo": "node --env-file-if-exists=.env examples/demo.ts",
     "lint": "oxlint",
+    "lint:type": "oxlint --type-aware",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsrs -p .",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
@@ -51,14 +52,14 @@
   },
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.0.5",
-    "oxfmt": "^0.75.0",
-    "oxlint": "^1.90.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
     "publint": "^0.3.25",
-    "tsdown": "~0.23.4",
-    "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "tsdown": "~0.23.13",
+    "tsrs": "^7.1.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=26.1.0"
