@@ -234,24 +234,37 @@ export class Connection {
   }
 
   end(commit: boolean): void {
-    try {
+    let failure: unknown;
+    // The first failure says why; on a lost session restoring the attributes fails too.
+    const attempt = (fn: () => void): void => {
+      try {
+        fn();
+      } catch (e) {
+        failure ??= e;
+      }
+    };
+    attempt(() => {
       check(
         odbc().SQLEndTran(C.SQL_HANDLE_DBC, this.#dbc, commit ? C.SQL_COMMIT : C.SQL_ROLLBACK),
         C.SQL_HANDLE_DBC,
         this.#dbc,
         commit ? 'Commit' : 'Rollback',
       );
-    } finally {
-      this.#setAttr(C.SQL_ATTR_AUTOCOMMIT, C.SQL_AUTOCOMMIT_ON, 'SQLSetConnectAttr(autocommit)');
-      if (this.#isolationChanged) {
-        this.#isolationChanged = false;
+    });
+    attempt(() =>
+      this.#setAttr(C.SQL_ATTR_AUTOCOMMIT, C.SQL_AUTOCOMMIT_ON, 'SQLSetConnectAttr(autocommit)'),
+    );
+    if (this.#isolationChanged) {
+      this.#isolationChanged = false;
+      attempt(() =>
         this.#setAttr(
           C.SQL_ATTR_TXN_ISOLATION,
           C.SQL_TXN_READ_COMMITTED,
           'SQLSetConnectAttr(isolation)',
-        );
-      }
+        ),
+      );
     }
+    if (failure) throw failure;
   }
 
   close(): void {

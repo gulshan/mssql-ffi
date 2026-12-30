@@ -226,6 +226,21 @@ describe.skipIf(skip)('transactions', () => {
     expect(err).toMatchObject({ sqlstate: '08S01' });
   });
 
+  it('a failed commit reports its own error', async () => {
+    await using victim = await open(connectionString);
+    const err = await victim
+      .transaction(async (tx) => {
+        const { spid } = (await tx.query<{ spid: number }>('SELECT @@SPID AS spid')).first[0]!;
+        await db.query(`KILL ${Number(spid)}`);
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SqlError);
+    expect(err).toMatchObject({
+      sqlstate: expect.stringMatching(/^08/),
+      message: expect.stringMatching(/^Commit/),
+    });
+  });
+
   it('manual begin/commit with isolation level; the connection waits meanwhile', async () => {
     const tx = await db.beginTransaction({ isolationLevel: 'SERIALIZABLE' });
     const level = await tx.query<{ l: number }>(
