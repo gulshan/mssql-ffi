@@ -243,6 +243,8 @@ export class Connection {
     for (const stmt of this.#prepared.values()) stmt.free();
     this.#prepared.clear();
     const api = odbc();
+    // SQLDisconnect refuses (25000) with a transaction open, leaving the session and its locks.
+    api.SQLEndTran(C.SQL_HANDLE_DBC, this.#dbc, C.SQL_ROLLBACK);
     api.SQLDisconnect(this.#dbc);
     free(C.SQL_HANDLE_DBC, this.#dbc);
   }

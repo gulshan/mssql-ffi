@@ -217,6 +217,19 @@ describe.skipIf(skip)('transactions', () => {
     expect(await count()).toBe(before);
   });
 
+  it('close() during a transaction rolls back and releases its locks', async () => {
+    const before = await count();
+    const other = await open(connectionString);
+    const tx = await other.beginTransaction();
+    await tx.query('INSERT INTO ##mssql_ffi_tx VALUES (7)');
+    await other.close();
+    // Times out if the closed session still holds its lock.
+    const r = await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM ##mssql_ffi_tx', [], {
+      timeoutMs: 3000,
+    });
+    expect(r.first[0]!.n).toBe(before);
+  });
+
   it('prepared statements inside a transaction are freed with it', async () => {
     let ps: Awaited<ReturnType<Connection['prepare']>> | undefined;
     await db.transaction(async (tx) => {
