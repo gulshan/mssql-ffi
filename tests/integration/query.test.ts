@@ -107,6 +107,7 @@ describe.skipIf(skip)('Connection.query', () => {
       const start = performance.now();
       const p = db.query("WAITFOR DELAY '00:00:01'", [], { signal: ac.signal });
       setImmediate(() => ac.abort(new Error('early abort')));
+      // oxlint-disable-next-line no-await-in-loop -- each abort is timed on its own
       await expect(p).rejects.toThrow('early abort');
       expect(performance.now() - start).toBeLessThan(700);
     }

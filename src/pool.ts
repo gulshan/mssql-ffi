@@ -160,6 +160,7 @@ export class Pool extends Queryable implements AsyncDisposable {
   }
 
   async #borrow(signal?: AbortSignal): Promise<Connection> {
+    /* oxlint-disable no-await-in-loop -- one candidate is tried at a time */
     for (;;) {
       this.#assertOpen();
       signal?.throwIfAborted();
@@ -190,6 +191,7 @@ export class Pool extends Queryable implements AsyncDisposable {
       if (!this.#closed && !signal?.aborted) return conn;
       this.#release(conn);
     }
+    /* oxlint-enable no-await-in-loop */
   }
 
   /** Queues until a connection is released to this request. */

@@ -286,7 +286,8 @@ describe.skipIf(skip)('Pool', () => {
     const waiting = pool.acquire();
     abort.abort();
     await expect(abandoned).rejects.toMatchObject({ name: 'AbortError' });
-    using _lease = await within(5_000, waiting);
+    using lease = await within(5_000, waiting);
+    expect(lease.connection.isClosed()).toBe(false);
     expect(pool.status).toMatchObject({ size: 1, busy: 1, waiting: 0 });
   });
 
