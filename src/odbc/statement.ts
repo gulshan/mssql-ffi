@@ -68,14 +68,19 @@ export class Statement {
     this.#prepared = true;
   }
 
-  /** Executes a prepared statement, or `sql` directly. Untyped NULLs are described when prepared. */
-  execute(params: readonly WireParam[], sql?: string): void {
+  /** Binds the parameters of the next `execute`. Untyped NULLs are described when prepared. */
+  bind(params: readonly WireParam[]): void {
     const api = odbc();
     if (this.#prepared) {
       this.close();
       api.SQLFreeStmt(this.handle, C.SQL_RESET_PARAMS);
     }
     this.#bindings = bindParams(this.handle, params, this.#prepared);
+  }
+
+  /** Executes a prepared statement, or `sql` directly. */
+  execute(sql?: string): void {
+    const api = odbc();
     if (sql === undefined) this.#check(api.SQLExecute(this.handle), 'SQLExecute');
     else this.#check(api.SQLExecDirectW(this.handle, wide(sql), C.SQL_NTS), 'SQLExecDirect');
   }

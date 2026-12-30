@@ -72,14 +72,13 @@ export class Connection {
   #execute(stmt: Statement, args: StatementArgs, track: Track): void {
     if (args.timeoutSecs) stmt.queryTimeout(args.timeoutSecs);
     // Untyped NULLs need a prepared statement so the driver can describe their type.
-    if (args.params.some((p: WireParam) => p.type === undefined)) {
-      track(stmt, () => {
-        stmt.prepare(args.sql);
-        stmt.execute(args.params);
-      });
-    } else {
-      track(stmt, () => stmt.execute(args.params, args.sql));
-    }
+    const prepare = args.params.some((p: WireParam) => p.type === undefined);
+    track(stmt, () => {
+      if (prepare) stmt.prepare(args.sql);
+      stmt.bind(args.params);
+    });
+    // Tracked apart: a cancel must see how long ago the execution itself started.
+    track(stmt, () => stmt.execute(prepare ? undefined : args.sql));
   }
 
   query(args: StatementArgs, track: Track = untracked, onRows?: OnRows): WireQueryResult {
@@ -180,8 +179,9 @@ export class Connection {
     const stmt = this.#prepared.get(id);
     if (!stmt) throw new Error(`Prepared statement ${id} was freed`);
     try {
+      track(stmt, () => stmt.bind(params));
       return track(stmt, () => {
-        stmt.execute(params);
+        stmt.execute();
         return stmt.collect(onRows);
       });
     } finally {
