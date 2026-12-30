@@ -60,8 +60,20 @@ export function runPrepared(
   );
 }
 
+const procKey = (name: string): string => name.toLowerCase();
+
+/**
+ * Drops a procedure's metadata after a failed call, in case the procedure was altered. No retry:
+ * it may have done work.
+ * shortcut: an altered procedure costs one failed call, and a change that fails none goes
+ * unnoticed; compare sys.objects.modify_date per call if that matters.
+ */
+function forgetProc(lease: Lease, name: string): void {
+  lease.procs.delete(procKey(name));
+}
+
 async function procInfo(lease: Lease, name: string, signal?: AbortSignal): Promise<ProcParamInfo> {
-  const key = name.toLowerCase();
+  const key = procKey(name);
   const cached = lease.procs.get(key);
   if (cached) return cached;
   const lookup = runQuery(lease, PROC_META_SQL, [name], signal).then((c) =>
@@ -134,11 +146,16 @@ export abstract class Queryable {
     const signal = combine(options.signal, options.timeoutMs);
     using lease = await this.lease(signal);
     const info = await procInfo(lease, name, signal);
-    const call = buildProcCall(info, args);
-    const c = await traced({ operation: 'callProc', sql: call.sql, params: call.params }, () =>
-      runQuery(lease, call.sql, call.params, signal),
-    );
-    return toProcResult<T>(c, call.outputs);
+    try {
+      const call = buildProcCall(info, args);
+      const c = await traced({ operation: 'callProc', sql: call.sql, params: call.params }, () =>
+        runQuery(lease, call.sql, call.params, signal),
+      );
+      return toProcResult<T>(c, call.outputs);
+    } catch (e) {
+      forgetProc(lease, name);
+      throw e;
+    }
   }
 }
 
@@ -176,7 +193,7 @@ export function runPreparedSync(
 
 /** Procedure metadata from the cache, or looked up now (a lookup in flight is not waited for). */
 function procInfoSync(lease: Lease, name: string, timeoutMs: number | undefined): ProcParamInfo {
-  const key = name.toLowerCase();
+  const key = procKey(name);
   const cached = lease.procs.get(key);
   if (cached && !(cached instanceof Promise)) return cached;
   const c = runQuerySync(lease, Collector.rows(lease.decode), PROC_META_SQL, [name], timeoutMs);
@@ -227,10 +244,15 @@ export abstract class SyncQueryable extends Queryable {
   ): ProcResult<T> {
     using lease = this.leaseSync();
     const info = procInfoSync(lease, name, options.timeoutMs);
-    const call = buildProcCall(info, args);
-    const c = tracedSync({ operation: 'callProc', sql: call.sql, params: call.params }, () =>
-      runQuerySync(lease, Collector.rows(lease.decode), call.sql, call.params, options.timeoutMs),
-    );
-    return toProcResult<T>(c, call.outputs);
+    try {
+      const call = buildProcCall(info, args);
+      const c = tracedSync({ operation: 'callProc', sql: call.sql, params: call.params }, () =>
+        runQuerySync(lease, Collector.rows(lease.decode), call.sql, call.params, options.timeoutMs),
+      );
+      return toProcResult<T>(c, call.outputs);
+    } catch (e) {
+      forgetProc(lease, name);
+      throw e;
+    }
   }
 }

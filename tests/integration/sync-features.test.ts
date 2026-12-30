@@ -80,6 +80,20 @@ describe.skipIf(skip)('callProcSync', () => {
     expect(s).toEqual(a);
   });
 
+  it('looks an altered procedure up again after a failed call', () => {
+    db.querySync('CREATE PROCEDURE #mssql_ffi_alter_sync @a int AS SELECT @a AS a');
+    db.callProcSync('#mssql_ffi_alter_sync', { a: 1 });
+    db.querySync('ALTER PROCEDURE #mssql_ffi_alter_sync @a int, @b int AS SELECT @a AS a, @b AS b');
+    expect(() => db.callProcSync('#mssql_ffi_alter_sync', { a: 1, b: 2 })).toThrow('no parameter');
+    expect(db.callProcSync('#mssql_ffi_alter_sync', { a: 1, b: 2 }).first).toEqual([
+      { a: 1, b: 2 },
+    ]);
+
+    db.querySync('ALTER PROCEDURE #mssql_ffi_alter_sync @c int AS SELECT @c AS c');
+    expect(() => db.callProcSync('#mssql_ffi_alter_sync', { a: 1 })).toThrow(/'@c'/);
+    expect(db.callProcSync('#mssql_ffi_alter_sync', { c: 3 }).first).toEqual([{ c: 3 }]);
+  });
+
   it('a missing procedure throws and is not cached', () => {
     expect(() => db.callProcSync('dbo.no_such_proc_sync')).toThrow('not found');
     expect(() => db.callProcSync('dbo.no_such_proc_sync')).toThrow('not found');

@@ -305,6 +305,20 @@ describe.skipIf(skip)('callProc', () => {
     expect(r.returns).toBe(7);
   });
 
+  it('looks an altered procedure up again after a failed call', async () => {
+    await db.query('CREATE PROCEDURE #mssql_ffi_alter @a int AS SELECT @a AS a');
+    await db.callProc('#mssql_ffi_alter', { a: 1 });
+    await db.query('ALTER PROCEDURE #mssql_ffi_alter @a int, @b int AS SELECT @a AS a, @b AS b');
+    await expect(db.callProc('#mssql_ffi_alter', { a: 1, b: 2 })).rejects.toThrow(/no parameter/);
+    const r = await db.callProc('#mssql_ffi_alter', { a: 1, b: 2 });
+    expect(r.first).toEqual([{ a: 1, b: 2 }]);
+
+    // A failure while running the call, not only while building it.
+    await db.query('ALTER PROCEDURE #mssql_ffi_alter @c int AS SELECT @c AS c');
+    await expect(db.callProc('#mssql_ffi_alter', { a: 1 })).rejects.toBeInstanceOf(SqlError);
+    expect((await db.callProc('#mssql_ffi_alter', { c: 3 })).first).toEqual([{ c: 3 }]);
+  });
+
   it('accepts typed parameters', async () => {
     const r = await db.callProc('dbo.mssql_ffi_proc', {
       a: sql.Int(4),
