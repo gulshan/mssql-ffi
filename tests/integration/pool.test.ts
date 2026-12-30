@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { Pool, PoolClosedError } from '../../src/index.ts';
 import { connectionString, skip } from './helpers.ts';
 
+// Nothing listens on the discard port, so every open fails after the login timeout.
+const unreachable = connectionString.replace(/Server=[^;]*/i, 'Server=tcp:127.0.0.1,9');
+
+/** Fails instead of hanging when `promise` never settles. */
+async function within<T>(ms: number, promise: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`not settled after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 describe.skipIf(skip)('Pool', () => {
   it('opens the floor and runs queries', async () => {
     await using pool = await Pool.open({ connectionString, floor: 2, ceiling: 3 });
@@ -78,5 +94,29 @@ describe.skipIf(skip)('Pool', () => {
     await pool.query('SELECT 1');
     await pool.close();
     await expect(pool.query('SELECT 1')).rejects.toBeInstanceOf(PoolClosedError);
+  });
+
+  it('rejects every waiter when connections cannot be opened', async () => {
+    await using pool = new Pool({
+      connectionString: unreachable,
+      ceiling: 1,
+      loginTimeoutSecs: 1,
+    });
+    const queries = [1, 2, 3].map(() => pool.query('SELECT 1'));
+    const settled = await within(15_000, Promise.allSettled(queries));
+    expect(settled.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(pool.status).toEqual({ size: 0, idle: 0, busy: 0, waiting: 0 });
+  });
+
+  it('open() serves waiters when the floor cannot be opened', async () => {
+    await using pool = new Pool({
+      connectionString: unreachable,
+      floor: 1,
+      ceiling: 1,
+      loginTimeoutSecs: 1,
+    });
+    const work = [pool.open(), pool.query('SELECT 1')];
+    const settled = await within(15_000, Promise.allSettled(work));
+    expect(settled.map((r) => r.status)).toEqual(['rejected', 'rejected']);
   });
 });

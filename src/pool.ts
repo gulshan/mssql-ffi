@@ -79,10 +79,11 @@ export class Pool extends Queryable implements AsyncDisposable {
   async open(): Promise<this> {
     this.#assertOpen();
     const missing = this.#floor - this.#size();
-    const opened = await Promise.all(
-      Array.from({ length: Math.max(missing, 0) }, () => this.#create()),
+    await Promise.all(
+      Array.from({ length: Math.max(missing, 0) }, async () => {
+        this.#release(await this.#createOrRefill());
+      }),
     );
-    for (const conn of opened) this.#release(conn);
     this.#schedule();
     return this;
   }
@@ -114,6 +115,16 @@ export class Pool extends Queryable implements AsyncDisposable {
     }
   }
 
+  /** `#create` for a caller: when it fails, the slot it held goes to a waiter. */
+  async #createOrRefill(): Promise<Connection> {
+    try {
+      return await this.#create();
+    } catch (e) {
+      this.#refill();
+      throw e;
+    }
+  }
+
   /** Borrows a connection, opening one if below the ceiling, else waiting for one. */
   async acquire(signal?: AbortSignal): Promise<PooledConnection> {
     const conn = await this.#borrow(signal);
@@ -136,7 +147,7 @@ export class Pool extends Queryable implements AsyncDisposable {
       return conn;
     }
     if (this.#size() < this.#ceiling) {
-      const conn = await this.#create();
+      const conn = await this.#createOrRefill();
       if (this.#closed) {
         await conn.close();
         this.#assertOpen();
@@ -186,7 +197,10 @@ export class Pool extends Queryable implements AsyncDisposable {
     if (this.#closed || !this.#waiters.length || this.#size() >= this.#ceiling) return;
     this.#create().then(
       (conn) => this.#release(conn),
-      (e: unknown) => this.#nextWaiter()?.reject(e),
+      (e: unknown) => {
+        this.#nextWaiter()?.reject(e);
+        this.#refill();
+      },
     );
   }
 
