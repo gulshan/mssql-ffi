@@ -1,5 +1,5 @@
 // pool.ts - a pool of connections, each with its own worker thread.
-import { Connection, connectionLease } from './connection.ts';
+import { Connection, connectionLease, connectionReusable } from './connection.ts';
 import { lease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import type { ProcCache } from './proc.ts';
@@ -172,7 +172,7 @@ export class Pool extends Queryable implements AsyncDisposable {
 
   #release(conn: Connection): void {
     this.#busy.delete(conn);
-    if (this.#closed || conn.isClosed()) {
+    if (this.#closed || !connectionReusable(conn)) {
       if (!conn.isClosed()) void conn.close().catch(() => {});
       this.#refill();
       return;

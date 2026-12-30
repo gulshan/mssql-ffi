@@ -25,9 +25,18 @@ export function connectionLease(conn: Connection, signal?: AbortSignal): Promise
   return leaseOf(conn, signal);
 }
 
+let reusableOf: (conn: Connection) => boolean;
+
+/** @internal False when the pool must close a returned connection instead of reusing it. */
+export function connectionReusable(conn: Connection): boolean {
+  return reusableOf(conn);
+}
+
 export class Connection extends SyncQueryable implements AsyncDisposable, Disposable {
   static {
     leaseOf = (conn, signal) => conn.lease(signal);
+    // Still held: an unfinished transaction or stream owns it, so nobody else could ever use it.
+    reusableOf = (conn) => !conn.isClosed() && !conn.#mutex.held;
   }
 
   readonly #channel: Channel;

@@ -51,19 +51,19 @@ await pool.query('SELECT 1');
 
 ## API
 
-|                                             |                                                                                                                                                       |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open(cs, options?)`                        | Opens a `Connection`. Each connection owns a worker thread, so blocking ODBC calls never stall the event loop.                                        |
-| `query(cs, sql, params?)`                   | Opens a connection, runs one query, then closes it.                                                                                                   |
-| `conn.query(sql, params?, opts?)`           | Returns `{ first, results, meta, counts, info }`.                                                                                                     |
-| `conn.queryRaw(...)`                        | Same, but rows are positional arrays.                                                                                                                 |
-| `conn.stream(sql, params?, opts?)`          | Returns an async iterable of rows from every result set; also exposes `.meta`, `.resultSet`, `.counts`, `.info` and `.toArray()`.                     |
-| `conn.prepare(sql)`                         | Returns a `PreparedStatement`: `ps.query(params)`, `ps.free()`, and `await using` support.                                                            |
-| `conn.callProc(name, args?)`                | `args` can be positional or keyed by name. Values take the declared parameter types. Adds `output` and `returns` to the result.                       |
-| `conn.beginTransaction({ isolationLevel })` | Returns a `Transaction` with `query`/`stream`/`callProc`/`prepare`/`commit`/`rollback`. With `await using`, an unfinished transaction is rolled back. |
-| `conn.transaction(fn, opts?)`               | Commits when `fn` resolves and rolls back when it throws.                                                                                             |
-| `new Pool(opts)` / `Pool.open(opts)`        | Same query surface, plus `acquire()`, `status` and `close()`. Options: `floor`, `ceiling`, `inactivityTimeoutSecs`.                                   |
-| `sql.*`                                     | Typed parameters: `Int`, `BigInt`, `Decimal(v, p, s)`, `NVarChar(v, len)`, `VarBinary`, `DateTime2(v, scale)`, `DateTimeOffset`, …                    |
+|                                             |                                                                                                                                                                                                          |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open(cs, options?)`                        | Opens a `Connection`. Each connection owns a worker thread, so blocking ODBC calls never stall the event loop.                                                                                           |
+| `query(cs, sql, params?)`                   | Opens a connection, runs one query, then closes it.                                                                                                                                                      |
+| `conn.query(sql, params?, opts?)`           | Returns `{ first, results, meta, counts, info }`.                                                                                                                                                        |
+| `conn.queryRaw(...)`                        | Same, but rows are positional arrays.                                                                                                                                                                    |
+| `conn.stream(sql, params?, opts?)`          | Returns an async iterable of rows from every result set; also exposes `.meta`, `.resultSet`, `.counts`, `.info` and `.toArray()`.                                                                        |
+| `conn.prepare(sql)`                         | Returns a `PreparedStatement`: `ps.query(params)`, `ps.free()`, and `await using` support.                                                                                                               |
+| `conn.callProc(name, args?)`                | `args` can be positional or keyed by name. Values take the declared parameter types. Adds `output` and `returns` to the result.                                                                          |
+| `conn.beginTransaction({ isolationLevel })` | Returns a `Transaction` with `query`/`stream`/`callProc`/`prepare`/`commit`/`rollback`. With `await using`, an unfinished transaction is rolled back.                                                    |
+| `conn.transaction(fn, opts?)`               | Commits when `fn` resolves and rolls back when it throws.                                                                                                                                                |
+| `new Pool(opts)` / `Pool.open(opts)`        | Same query surface, plus `acquire()`, `status` and `close()`. Options: `floor`, `ceiling`, `inactivityTimeoutSecs`. A connection released with a transaction or stream still open is closed, not reused. |
+| `sql.*`                                     | Typed parameters: `Int`, `BigInt`, `Decimal(v, p, s)`, `NVarChar(v, len)`, `VarBinary`, `DateTime2(v, scale)`, `DateTimeOffset`, …                                                                       |
 
 Every query accepts `{ signal, timeoutMs }`. Aborting calls `SQLCancel` on the running statement. The promise then rejects with the abort reason, and the driver's `SqlError` (SQLSTATE `HY008`) is attached as `cause`.
 

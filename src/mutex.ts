@@ -7,6 +7,11 @@ export class Mutex {
   /** Holders plus waiters (including aborted ones whose turn has not come yet). */
   #count = 0;
 
+  /** True while anyone holds the lock or waits for it. */
+  get held(): boolean {
+    return this.#count > 0;
+  }
+
   #enqueue(): { prev: Promise<void>; release: Release } {
     const turn = Promise.withResolvers<void>();
     const prev = this.#tail;
@@ -48,7 +53,7 @@ export class Mutex {
    * released to a waiter that has not resumed yet still counts as taken.
    */
   tryAcquire(): Release | undefined {
-    if (this.#count > 0) return undefined;
+    if (this.held) return undefined;
     return this.#enqueue().release;
   }
 }

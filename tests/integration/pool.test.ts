@@ -119,4 +119,15 @@ describe.skipIf(skip)('Pool', () => {
     const settled = await within(15_000, Promise.allSettled(work));
     expect(settled.map((r) => r.status)).toEqual(['rejected', 'rejected']);
   });
+
+  it('closes a connection released with a transaction still open', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const borrowed = await pool.acquire();
+    await borrowed.connection.beginTransaction();
+    borrowed.release();
+    const r = await within(5_000, pool.query<{ n: number }>('SELECT @@TRANCOUNT AS n'));
+    expect(r.first).toEqual([{ n: 0 }]);
+    expect(borrowed.connection.isClosed()).toBe(true);
+    expect(pool.status.size).toBe(1);
+  });
 });
