@@ -20,7 +20,17 @@ describe('encodeParam inference', () => {
 
   it('binary', () => {
     const b = Buffer.from([1, 2, 3]);
-    expect(encodeParam(b)).toEqual({ type: 'varbinary', value: b });
+    expect(encodeParam(b)).toEqual({ type: 'varbinary', value: new Uint8Array([1, 2, 3]) });
+  });
+
+  it('a view into a larger buffer is copied, so only its bytes are posted', () => {
+    const view = new Uint8Array(new ArrayBuffer(1024), 8, 3);
+    view.set([1, 2, 3]);
+    for (const p of [view, sql.VarBinary(view)]) {
+      const value = encodeParam(p).value as Uint8Array;
+      expect(value.buffer.byteLength).toBe(value.byteLength);
+      expect([...value]).toEqual([1, 2, 3]);
+    }
   });
 
   it('Date is bound as its UTC wall clock in datetime2', () => {

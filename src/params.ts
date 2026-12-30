@@ -93,7 +93,10 @@ function bigint(v: unknown): bigint {
 }
 
 function bytes(v: unknown): Uint8Array {
-  if (v instanceof Uint8Array) return v;
+  if (v instanceof Uint8Array) {
+    // Posting a view to the worker clones its whole backing buffer. Not slice(): Buffer's aliases.
+    return v.byteLength < v.buffer.byteLength ? new Uint8Array(v) : v;
+  }
   if (v instanceof ArrayBuffer) return new Uint8Array(v);
   throw new TypeError('Binary parameters must be a Uint8Array/Buffer');
 }
@@ -182,7 +185,7 @@ export function encodeParam(p: Param): WireParam {
     default:
   }
   if (isTypedParam(p)) return fromTyped(p);
-  if (p instanceof Uint8Array) return wire('varbinary', p);
+  if (p instanceof Uint8Array) return wire('varbinary', bytes(p));
   // A Date is an instant: bound as its UTC wall-clock time.
   if (p instanceof Date) return wire('datetime2', typedValue('datetime2', p));
   if (p instanceof Temporal.PlainDate) return wire('date', dateParts(p));
