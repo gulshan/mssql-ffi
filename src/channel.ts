@@ -2,7 +2,7 @@
 import { receiveMessageOnPort } from 'node:worker_threads';
 import type { MessagePort, Worker } from 'node:worker_threads';
 import type { CancelSlot } from './cancel.ts';
-import { deserializeError, timeoutError } from './errors.ts';
+import { deserializeError, SqlError, timeoutError } from './errors.ts';
 import type { SerializedError } from './errors.ts';
 import type { Flow } from './flow.ts';
 import type { ArgsOf, Op, Partial, Response, ResultOf } from './protocol.ts';
@@ -64,6 +64,7 @@ export class Channel {
   readonly #port: MessagePort;
   readonly #signal: SyncSignal;
   #dead: Error | undefined;
+  #tainted = false;
   #closing: Promise<void> | undefined;
   readonly #onMessage = (res: Response): void => this.#settle(res);
   readonly #onError = (e: Error): void => this.#fail(e);
@@ -104,6 +105,21 @@ export class Channel {
     return this.#dead !== undefined;
   }
 
+  /** True once the ODBC connection should not be handed to another user. */
+  get tainted(): boolean {
+    return this.#tainted;
+  }
+
+  /** `remoteError`, noting failures that mean the database connection is gone. */
+  #error(error: SerializedError, site: { stack?: string }): Error {
+    const err = remoteError(error, site);
+    // 08xxx: connection exception. HY117: the driver suspended it after an unknown state.
+    if (err instanceof SqlError && (err.sqlstate.startsWith('08') || err.sqlstate === 'HY117')) {
+      this.#tainted = true;
+    }
+    return err;
+  }
+
   #settle(res: Response): void {
     if ('partial' in res) {
       try {
@@ -121,7 +137,7 @@ export class Channel {
       p.resolve(res.value);
       return;
     }
-    p.reject(remoteError(res.error, p.site));
+    p.reject(this.#error(res.error, p.site));
   }
 
   #fail(e: Error): void {
@@ -165,7 +181,7 @@ export class Channel {
         if (res.id !== id) continue;
         if (failure) throw failure.error;
         if (res.ok) return res.value as ResultOf<K>;
-        const err = remoteError(res.error, site);
+        const err = this.#error(res.error, site);
         throw timedOut ? timeoutError(err) : err;
       }
       if (this.#signal.dead) {

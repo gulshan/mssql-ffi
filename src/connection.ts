@@ -36,7 +36,7 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
   static {
     leaseOf = (conn, signal) => conn.lease(signal);
     // Still held: an unfinished transaction or stream owns it, so nobody else could ever use it.
-    reusableOf = (conn) => !conn.isClosed() && !conn.#mutex.held;
+    reusableOf = (conn) => !conn.isClosed() && !conn.#channel.tainted && !conn.#mutex.held;
   }
 
   readonly #channel: Channel;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Pool, PoolClosedError } from '../../src/index.ts';
+import { open, Pool, PoolClosedError } from '../../src/index.ts';
 import { connectionString, skip } from './helpers.ts';
 
 // Nothing listens on the discard port, so every open fails after the login timeout.
@@ -129,5 +129,22 @@ describe.skipIf(skip)('Pool', () => {
     expect(r.first).toEqual([{ n: 0 }]);
     expect(borrowed.connection.isClosed()).toBe(true);
     expect(pool.status.size).toBe(1);
+  });
+
+  it('discards a connection whose session was lost', async () => {
+    await using killer = await open(connectionString);
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const { spid } = (await pool.query<{ spid: number }>('SELECT @@SPID AS spid')).first[0]!;
+    const running = pool.query("WAITFOR DELAY '00:00:10'").then(
+      () => 'completed',
+      () => 'failed',
+    );
+    await new Promise((r) => setTimeout(r, 500));
+    await killer.query(`KILL ${Number(spid)}`);
+    expect(await within(5_000, running)).toBe('failed');
+    // The first error may not identify the loss (HY000); one more failure at most may.
+    await within(5_000, pool.query('SELECT 1')).catch(() => {});
+    const r = await within(5_000, pool.query<{ v: number }>('SELECT 1 AS v'));
+    expect(r.first).toEqual([{ v: 1 }]);
   });
 });
