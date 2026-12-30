@@ -173,17 +173,24 @@ export class Pool extends Queryable implements AsyncDisposable {
   /** Queues until a connection is released to this request. */
   #wait(signal?: AbortSignal): Promise<Connection> {
     return new Promise<Connection>((resolve, reject) => {
-      const waiter: Waiter = { resolve, reject, signal };
-      this.#waiters.push(waiter);
-      signal?.addEventListener(
-        'abort',
-        () => {
-          const i = this.#waiters.indexOf(waiter);
-          if (i !== -1) this.#waiters.splice(i, 1);
-          reject(signal.reason);
+      const onAbort = (): void => {
+        const i = this.#waiters.indexOf(waiter);
+        if (i !== -1) this.#waiters.splice(i, 1);
+        reject(signal!.reason);
+      };
+      const waiter: Waiter = {
+        resolve: (conn) => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(conn);
         },
-        { once: true },
-      );
+        reject: (e) => {
+          signal?.removeEventListener('abort', onAbort);
+          reject(e);
+        },
+        signal,
+      };
+      this.#waiters.push(waiter);
+      signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
 

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { Channel } from '../../src/channel.ts';
 import { open, Pool, PoolClosedError } from '../../src/index.ts';
@@ -247,5 +248,15 @@ describe.skipIf(skip)('Pool', () => {
     expect(second.connection).not.toBe(first.connection);
     expect(first.connection.isClosed()).toBe(true);
     expect(pool.status.size).toBe(1);
+  });
+
+  it('leaves no abort listeners behind on a shared signal', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const { signal } = new AbortController();
+    for (let round = 0; round < 3; round++) {
+      // oxlint-disable-next-line no-await-in-loop -- rounds run one after another
+      await Promise.all([1, 2, 3, 4].map(() => pool.query('SELECT 1', [], { signal })));
+    }
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 });
