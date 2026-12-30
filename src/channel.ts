@@ -10,7 +10,10 @@ import type { SyncSignal } from './syncsignal.ts';
 import { park, retire, take } from './workers.ts';
 import type { Thread } from './workers.ts';
 
-/** Longest single block in `callSync`, so worker death and deadlines are noticed. */
+/**
+ * Longest single block in `callSync`, so worker death and deadlines are noticed, and the
+ * interval at which a cancel is repeated.
+ */
 const WAIT_SLICE_MS = 50;
 
 export interface CallSyncOptions {
@@ -22,6 +25,8 @@ export interface CallSyncOptions {
 interface Pending {
   resolve(value: unknown): void;
   reject(reason: unknown): void;
+  /** SQLCancels the request, repeating until it settles. */
+  cancel(): void;
   /** Stack of the call site, so errors point at user code rather than the message handler. */
   site: { stack?: string };
   onPartial: ((p: Partial) => void) | undefined;
@@ -207,22 +212,30 @@ export class Channel {
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
     // Posted before anything is registered: a throwing post must leave nothing behind.
     this.#worker.postMessage({ id, op, args });
-    let onAbort: (() => void) | undefined;
-    if (signal) {
-      onAbort = () => this.#cancel.cancel(id);
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
+    let timer: NodeJS.Timeout | undefined;
+    const cancel = (): void => {
+      this.#cancel.cancel(id);
+      // Repeated: the statement may not have started executing yet.
+      timer ??= setInterval(() => this.#cancel.cancel(id), WAIT_SLICE_MS);
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     this.#pending.set(id, {
-      resolve,
+      resolve: (value) => {
+        clearInterval(timer);
+        resolve(value);
+      },
       // An aborted request rejects with the abort reason, keeping the driver error as cause.
-      reject: (e) => reject(signal?.aborted ? withCause(signal.reason, e) : e),
+      reject: (e) => {
+        clearInterval(timer);
+        reject(signal?.aborted ? withCause(signal.reason, e) : e);
+      },
+      cancel,
       site,
       onPartial,
     });
     if (this.#pending.size === 1) this.#worker.ref();
-    if (!signal || !onAbort) return promise as Promise<ResultOf<K>>;
-    const listener = onAbort;
-    return promise.finally(() => signal.removeEventListener('abort', listener)) as Promise<
+    if (!signal) return promise as Promise<ResultOf<K>>;
+    return promise.finally(() => signal.removeEventListener('abort', cancel)) as Promise<
       ResultOf<K>
     >;
   }

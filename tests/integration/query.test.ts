@@ -101,6 +101,18 @@ describe.skipIf(skip)('Connection.query', () => {
     await expect(p).rejects.toThrow('user abort');
   });
 
+  it('cancels a statement aborted before it has started executing', async () => {
+    for (let i = 0; i < 10; i++) {
+      const ac = new AbortController();
+      const start = performance.now();
+      const p = db.query("WAITFOR DELAY '00:00:01'", [], { signal: ac.signal });
+      setImmediate(() => ac.abort(new Error('early abort')));
+      await expect(p).rejects.toThrow('early abort');
+      expect(performance.now() - start).toBeLessThan(700);
+    }
+    expect((await db.query('SELECT 1 AS ok')).first).toEqual([{ ok: 1 }]);
+  });
+
   it('rejects immediately with an already aborted signal', async () => {
     await expect(db.query('SELECT 1', [], { signal: AbortSignal.abort() })).rejects.toThrow(
       /aborted/,
