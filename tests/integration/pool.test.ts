@@ -1,7 +1,7 @@
 import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { Channel } from '../../src/channel.ts';
-import { open, Pool, PoolClosedError } from '../../src/index.ts';
+import { Connection, open, Pool, PoolClosedError } from '../../src/index.ts';
 import { connectionString, skip } from './helpers.ts';
 
 // Nothing listens on the discard port, so every open fails after the login timeout.
@@ -299,5 +299,20 @@ describe.skipIf(skip)('Pool', () => {
     await pool.close();
     await expect.poll(() => pool.status.size, { timeout: 10_000 }).toBe(0);
     expect(pool.status.idle).toBe(0);
+  });
+
+  it('Pool.open() closes what it opened when part of the floor fails', async () => {
+    const real = Connection.open.bind(Connection);
+    let opened: Connection | undefined;
+    const spy = vi
+      .spyOn(Connection, 'open')
+      .mockImplementationOnce(async (...args) => (opened = await real(...args)))
+      .mockImplementationOnce(() => new Promise((_, reject) => setTimeout(reject, 500, 'no')));
+    try {
+      await expect(within(5_000, Pool.open({ connectionString, floor: 2 }))).rejects.toBe('no');
+      expect(opened?.isClosed()).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

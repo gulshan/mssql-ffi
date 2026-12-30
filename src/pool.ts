@@ -71,7 +71,13 @@ export class Pool extends Queryable implements AsyncDisposable {
   /** Creates a pool and opens its `floor` connections. */
   static async open(options: PoolOptions): Promise<Pool> {
     const pool = new Pool(options);
-    await pool.open();
+    try {
+      await pool.open();
+    } catch (e) {
+      // The caller never gets the pool, so nobody else could close what did open.
+      await pool.close();
+      throw e;
+    }
     return pool;
   }
 
