@@ -41,19 +41,27 @@ describe('binding', () => {
     expect(b.sqlType).toBe(C.SQL_WVARCHAR);
     expect(b.data.toString('utf16le')).toBe('hé');
     expect(ind(b)).toBe(4n);
-    expect(b.size).toBe(2);
+    expect(b.size).toBe(4000);
     expect(bind('x'.repeat(4001)).size).toBe(0);
-    expect(bind('').size).toBe(1);
+    expect(bind('').size).toBe(4000);
     expect(bind(sql.VarChar('x'.repeat(8001))).size).toBe(0);
     expect(bind(sql.NVarChar('abc', 100)).size).toBe(100);
     expect(bind(sql.Xml('<a/>')).size).toBe(0);
+  });
+
+  it('one declared size per type, so every length shares one query plan', () => {
+    expect(bind(sql.VarChar('abc')).size).toBe(8000);
+    expect(bind(sql.NChar('abc')).size).toBe(3);
+    expect(bind(sql.Char('abc')).size).toBe(3);
+    expect(bind(new Uint8Array(3)).size).toBe(8000);
+    expect(bind(sql.Binary(new Uint8Array(3))).size).toBe(3);
   });
 
   it('binary: varbinary(max) above 8000 bytes', () => {
     expect(bind(new Uint8Array(8000)).size).toBe(8000);
     expect(bind(new Uint8Array(8001)).size).toBe(0);
     const empty = bind(new Uint8Array(0));
-    expect([empty.size, ind(empty)]).toEqual([1, 0n]);
+    expect([empty.size, ind(empty)]).toEqual([8000, 0n]);
   });
 
   it('decimal: precision and scale', () => {

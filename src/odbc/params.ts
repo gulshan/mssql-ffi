@@ -156,7 +156,9 @@ export function binding(p: WireParam, described?: DescribedParam): Binding {
       const data = Buffer.alloc(Math.max(bytes.length, 1));
       data.set(bytes);
       const max = p.type === 'image' || bytes.length > 8000;
-      const size = p.length ?? (max ? 0 : Math.max(bytes.length, 1));
+      // Variable types declare their maximum: a per-value size means a query plan per length.
+      const fit = p.type === 'varbinary' ? 8000 : Math.max(bytes.length, 1);
+      const size = p.length ?? (max ? 0 : fit);
       return { cType, sqlType, size, digits: 0, data, ind: indicator(bytes.length) };
     }
     case 'date': {
@@ -226,7 +228,9 @@ export function binding(p: WireParam, described?: DescribedParam): Binding {
       data.write(s, 'utf16le');
       const wide = sqlType === C.SQL_WCHAR || sqlType === C.SQL_WVARCHAR;
       const limit = wide ? 4000 : 8000;
-      let size = p.length ?? (s.length > limit ? 0 : Math.max(s.length, 1));
+      // Padded types (nchar/char) must keep the value's own length.
+      const fit = p.type === 'nvarchar' || p.type === 'varchar' ? limit : Math.max(s.length, 1);
+      let size = p.length ?? (s.length > limit ? 0 : fit);
       if (p.type === 'uniqueidentifier') size = 36;
       if (
         sqlType === C.SQL_LONGVARCHAR ||
