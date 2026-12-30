@@ -59,6 +59,7 @@ export class Channel {
   readonly #port: MessagePort;
   readonly #signal: SyncSignal;
   #dead: Error | undefined;
+  #closing: Promise<void> | undefined;
   readonly #onMessage = (res: Response): void => this.#settle(res);
   readonly #onError = (e: Error): void => this.#fail(e);
   readonly #onExit = (code: number): void =>
@@ -226,8 +227,12 @@ export class Channel {
     >;
   }
 
-  /** Closes the ODBC connection and releases the worker. */
-  async close(): Promise<void> {
+  /** Closes the ODBC connection and releases the worker. Every call gets the first one's outcome. */
+  close(): Promise<void> {
+    return (this.#closing ??= this.#close());
+  }
+
+  async #close(): Promise<void> {
     if (this.#dead) return;
     let clean = false;
     try {

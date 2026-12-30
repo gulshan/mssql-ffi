@@ -115,6 +115,31 @@ describe('Channel.callSync', () => {
     expect(channel.callSync('query', query('echo'))).toEqual(query('echo'));
   });
 
+  it('a second close() during the first gets the same outcome', async () => {
+    channel = new Channel(FAKE);
+    const { threadId } = channel.callSync('query', query('thread')) as unknown as {
+      threadId: number;
+    };
+    const first = channel.close();
+    const second = channel.close();
+    expect(() => channel.closeSync()).toThrow(ConnectionBusyError);
+    await Promise.all([first, second]);
+    await channel.close();
+    // Closed cleanly, so the worker was parked and is taken again.
+    channel = new Channel(FAKE);
+    expect(channel.callSync('query', query('thread'))).toMatchObject({ threadId });
+  });
+
+  it('a second close() during a failing one fails the same way', async () => {
+    channel = new Channel(FAKE);
+    channel.callSync('query', query('failclose'));
+    const outcomes = await Promise.allSettled([channel.close(), channel.close()]);
+    expect(outcomes).toMatchObject([
+      { status: 'rejected', reason: { message: 'close failed' } },
+      { status: 'rejected', reason: { message: 'close failed' } },
+    ]);
+  });
+
   it('closeSync closes the channel for both kinds of calls', async () => {
     channel = new Channel(FAKE);
     channel.closeSync();
