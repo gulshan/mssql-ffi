@@ -50,7 +50,10 @@ export function toProcResult<T>(c: Collected<Row>, outputs: readonly string[]): 
 }
 
 export const PROC_META_SQL = `
-DECLARE @id int = OBJECT_ID(?);
+DECLARE @name nvarchar(4000) = ?;
+IF PARSENAME(@name, 4) IS NOT NULL OR PARSENAME(@name, 3) <> DB_NAME()
+  THROW 50000, 'callProc cannot call a procedure in another database or server', 1;
+DECLARE @id int = OBJECT_ID(@name);
 IF @id IS NULL OR OBJECTPROPERTY(@id, 'IsProcedure') = 0
   THROW 50000, 'Stored procedure not found', 1;
 SELECT QUOTENAME(OBJECT_SCHEMA_NAME(@id)) + '.' + QUOTENAME(OBJECT_NAME(@id)) AS qualifiedName;

@@ -65,6 +65,8 @@ await pool.query('SELECT 1');
 | `new Pool(opts)` / `Pool.open(opts)`        | Same query surface, plus `acquire()`, `status` and `close()`. Options: `floor`, `ceiling`, `inactivityTimeoutSecs`.                                   |
 | `sql.*`                                     | Typed parameters: `Int`, `BigInt`, `Decimal(v, p, s)`, `NVarChar(v, len)`, `VarBinary`, `DateTime2(v, scale)`, `DateTimeOffset`, …                    |
 
+`callProc` runs procedures of the current database only: a name with another database or a server is refused.
+
 Every query accepts `{ signal, timeoutMs }`. Aborting calls `SQLCancel` on the running statement. The promise then rejects with the abort reason, and the driver's `SqlError` (SQLSTATE `HY008`) is attached as `cause`.
 
 A connection runs one statement at a time; other calls queue. A transaction or an open stream reserves the connection until it ends.

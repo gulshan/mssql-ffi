@@ -296,6 +296,15 @@ describe.skipIf(skip)('callProc', () => {
     await expect(db.callProc('dbo.mssql_ffi_proc', { zzz: 1 })).rejects.toThrow(/no parameter/);
   });
 
+  it('refuses a name in another database or server', async () => {
+    const elsewhere = /another database or server/;
+    await expect(db.callProc('model.sys.sp_spaceused')).rejects.toThrow(elsewhere);
+    await expect(db.callProc('[model]..sp_spaceused')).rejects.toThrow(elsewhere);
+    await expect(db.callProc('srv.tempdb.dbo.mssql_ffi_proc')).rejects.toThrow(elsewhere);
+    const r = await db.callProc('[tempdb].dbo.mssql_ffi_proc', { a: 1 });
+    expect(r.returns).toBe(7);
+  });
+
   it('accepts typed parameters', async () => {
     const r = await db.callProc('dbo.mssql_ffi_proc', {
       a: sql.Int(4),
