@@ -261,6 +261,11 @@ export class Channel {
     >;
   }
 
+  /** SQLCancels whatever is in flight, without aborting a signal (that would taint the channel). */
+  cancelPending(): void {
+    for (const p of this.#pending.values()) p.cancel();
+  }
+
   /** Closes the ODBC connection and releases the worker. Every call gets the first one's outcome. */
   close(): Promise<void> {
     return (this.#closing ??= this.#close());

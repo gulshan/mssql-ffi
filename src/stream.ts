@@ -96,8 +96,12 @@ export class QueryStream<T = Row> implements AsyncIterable<T>, AsyncDisposable {
         if (batch.next) columns = batch.next;
       }
     } finally {
-      // Let an in-flight prefetch land before closing; it may also have finished the cursor.
-      if (pending) done = (await pending.catch(() => undefined))?.done ?? done;
+      // Cancel an in-flight prefetch, which may be a slow statement, and let it land before
+      // closing; it may also have finished the cursor.
+      if (pending) {
+        channel.cancelPending();
+        done = (await pending.catch(() => undefined))?.done ?? done;
+      }
       if (!done) await channel.call('cursor.close', undefined).catch(() => {});
     }
   }

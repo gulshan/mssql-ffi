@@ -1,6 +1,6 @@
 import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { open, sql, SqlError, TRACE_CHANNEL } from '../../src/index.ts';
+import { open, Pool, sql, SqlError, TRACE_CHANNEL } from '../../src/index.ts';
 import type { Connection, QueryTraceContext } from '../../src/index.ts';
 import { connectionString, skip } from './helpers.ts';
 
@@ -99,6 +99,31 @@ describe.skipIf(skip)('stream', () => {
       expect(count).toBe(75);
     }
     expect((await db.query('SELECT 1 AS ok')).first).toEqual([{ ok: 1 }]);
+  });
+
+  // The prefetch after the first batch is stuck in WAITFOR when the loop is left. RAISERROR
+  // flushes the server's output, or the first batch's last rows would wait for the delay too.
+  const SLOW_SECOND = `SELECT TOP 256 name FROM sys.all_objects;
+                       RAISERROR(N'', 0, 1) WITH NOWAIT; WAITFOR DELAY '00:00:03'; SELECT 1 AS a`;
+
+  it('breaking out does not wait for the batch being prefetched', async () => {
+    const start = performance.now();
+    for await (const _ of db.stream(SLOW_SECOND)) break;
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect((await db.query('SELECT 1 AS ok')).first).toEqual([{ ok: 1 }]);
+  });
+
+  it('a pooled connection is reused after breaking out early', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const first = await pool.acquire();
+    first.release();
+    const start = performance.now();
+    for await (const _ of pool.stream(SLOW_SECOND)) break;
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(pool.status.size).toBe(1);
+    using again = await pool.acquire();
+    expect(again.connection).toBe(first.connection);
+    expect((await again.connection.query('SELECT 1 AS ok')).first).toEqual([{ ok: 1 }]);
   });
 
   it('aborting mid-iteration rejects and frees the connection', async () => {
