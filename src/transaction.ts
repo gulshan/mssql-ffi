@@ -8,6 +8,22 @@ import { PreparedStatement } from './prepared.ts';
 import { SyncQueryable } from './queryable.ts';
 import type { TransactionOptions } from './types.ts';
 
+/** @internal The body of `transaction()`: commits when `fn` resolves, rolls back when it rejects. */
+export async function runTransaction<R>(
+  tx: Transaction,
+  fn: (tx: Transaction) => Promise<R>,
+): Promise<R> {
+  try {
+    const result = await fn(tx);
+    if (tx.active) await tx.commit();
+    return result;
+  } catch (e) {
+    // On a lost session the rollback fails too; the first error is the one that says why.
+    if (tx.active) await tx.rollback().catch(() => {});
+    throw e;
+  }
+}
+
 export class Transaction extends SyncQueryable implements AsyncDisposable, Disposable {
   readonly #outer: Lease;
   readonly #mutex = new Mutex();

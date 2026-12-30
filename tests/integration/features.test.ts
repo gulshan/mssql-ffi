@@ -188,6 +188,19 @@ describe.skipIf(skip)('transactions', () => {
     expect(await count()).toBe(before);
   });
 
+  it('a failed rollback does not hide the error that caused it', async () => {
+    await using victim = await open(connectionString);
+    const err = await victim
+      .transaction(async (tx) => {
+        const { spid } = (await tx.query<{ spid: number }>('SELECT @@SPID AS spid')).first[0]!;
+        await db.query(`KILL ${Number(spid)}`);
+        await tx.query('SELECT 1');
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SqlError);
+    expect(err).toMatchObject({ sqlstate: '08S01' });
+  });
+
   it('manual begin/commit with isolation level; the connection waits meanwhile', async () => {
     const tx = await db.beginTransaction({ isolationLevel: 'SERIALIZABLE' });
     const level = await tx.query<{ l: number }>(

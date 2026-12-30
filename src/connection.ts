@@ -8,7 +8,7 @@ import { Mutex } from './mutex.ts';
 import { PreparedStatement } from './prepared.ts';
 import type { ProcCache } from './proc.ts';
 import { SyncQueryable } from './queryable.ts';
-import { Transaction } from './transaction.ts';
+import { runTransaction, Transaction } from './transaction.ts';
 import type {
   ConnectionOptions,
   Param,
@@ -159,10 +159,7 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
     fn: (tx: Transaction) => Promise<R>,
     options?: TransactionOptions,
   ): Promise<R> {
-    await using tx = await this.beginTransaction(options);
-    const result = await fn(tx);
-    if (tx.active) await tx.commit();
-    return result;
+    return runTransaction(await this.beginTransaction(options), fn);
   }
 
   /**
@@ -180,17 +177,29 @@ export class Connection extends SyncQueryable implements AsyncDisposable, Dispos
    * after the commit.
    */
   transactionSync<R>(fn: (tx: Transaction) => R, options?: TransactionOptions): R {
-    using tx = this.beginTransactionSync(options);
-    const result = fn(tx);
-    if (isThenable(result)) {
-      // Its later statements fail on the rolled back transaction; that is reported here.
-      Promise.resolve(result).catch(() => {});
-      throw new TypeError(
-        'transactionSync callback returned a promise; use transaction() for async callbacks',
-      );
+    const tx = this.beginTransactionSync(options);
+    try {
+      const result = fn(tx);
+      if (isThenable(result)) {
+        // Its later statements fail on the rolled back transaction; that is reported here.
+        Promise.resolve(result).catch(() => {});
+        throw new TypeError(
+          'transactionSync callback returned a promise; use transaction() for async callbacks',
+        );
+      }
+      if (tx.active) tx.commitSync();
+      return result;
+    } catch (e) {
+      if (tx.active) {
+        try {
+          tx.rollbackSync();
+        } catch {
+          // Busy with the callback's async query: roll back after it. Any other failure is moot.
+          void tx.rollback().catch(() => {});
+        }
+      }
+      throw e;
     }
-    if (tx.active) tx.commitSync();
-    return result;
   }
 
   /** Closes the connection. Statements still queued are rejected; an open transaction rolls back. */

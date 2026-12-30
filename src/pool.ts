@@ -4,7 +4,7 @@ import { lease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import type { ProcCache } from './proc.ts';
 import { Queryable } from './queryable.ts';
-import { Transaction } from './transaction.ts';
+import { runTransaction, Transaction } from './transaction.ts';
 import type { ConnectionOptions, TransactionOptions } from './types.ts';
 
 export interface PoolOptions extends ConnectionOptions {
@@ -297,10 +297,7 @@ export class Pool extends Queryable implements AsyncDisposable {
     fn: (tx: Transaction) => Promise<R>,
     options?: TransactionOptions,
   ): Promise<R> {
-    await using tx = await this.beginTransaction(options);
-    const result = await fn(tx);
-    if (tx.active) await tx.commit();
-    return result;
+    return runTransaction(await this.beginTransaction(options), fn);
   }
 
   /** Closes idle connections now and busy ones as they are released. Waiters are rejected. */

@@ -140,6 +140,32 @@ describe.skipIf(skip)('sync transactions', () => {
     expect(total()).toBe(0);
   });
 
+  it('transactionSync keeps the original error when the rollback fails too', () => {
+    using victim = openSync(connectionString);
+    let err: unknown;
+    try {
+      victim.transactionSync((tx) => {
+        const { spid } = tx.querySync<{ spid: number }>('SELECT @@SPID AS spid').first[0]!;
+        db.querySync(`KILL ${Number(spid)}`);
+        tx.querySync('SELECT 1');
+      });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toMatchObject({ name: 'SqlError', sqlstate: '08S01' });
+  });
+
+  it('transactionSync rolls back an async callback that has a query in flight', async () => {
+    expect(() =>
+      db.transactionSync(async (tx) => {
+        await tx.query('INSERT INTO #tx VALUES (1)');
+      }),
+    ).toThrow(TypeError);
+    expect((await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM #tx')).first).toEqual([
+      { n: 0 },
+    ]);
+  });
+
   it('a transaction begun one way ends the other way', async () => {
     const a = await db.beginTransaction();
     a.querySync('INSERT INTO #tx VALUES (1)');
