@@ -32,6 +32,8 @@ export const SQL_ATTR_ROW_BIND_TYPE = 5;
 export const SQL_BIND_BY_COLUMN = 0n;
 export const SQL_ATTR_ROWS_FETCHED_PTR = 26;
 export const SQL_ATTR_ROW_ARRAY_SIZE = 27;
+export const SQL_COPT_SS_RESET_CONNECTION = 1246;
+export const SQL_RESET_YES = 1n;
 
 // Isolation levels
 export const SQL_TXN_READ_UNCOMMITTED = 1n;

@@ -67,6 +67,9 @@ function handle(req: Request, reply: Reply): { value: unknown; transfer?: ArrayB
       conn?.close();
       conn = undefined;
       return { value: undefined };
+    case 'reset':
+      connection().reset();
+      return { value: undefined };
     case 'query': {
       return { value: connection().query(req.args, track, onRows) };
     }

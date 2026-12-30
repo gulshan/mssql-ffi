@@ -27,6 +27,13 @@ export function connectionLease(conn: Connection, signal?: AbortSignal): Promise
 
 let reusableOf: (conn: Connection) => boolean;
 
+let resetOf: (conn: Connection) => Promise<void>;
+
+/** @internal Readies a connection for its next user; the server resets with the next request. */
+export function connectionReset(conn: Connection): Promise<void> {
+  return resetOf(conn);
+}
+
 /** @internal False when the pool must close a returned connection instead of reusing it. */
 export function connectionReusable(conn: Connection): boolean {
   return reusableOf(conn);
@@ -35,6 +42,13 @@ export function connectionReusable(conn: Connection): boolean {
 export class Connection extends SyncQueryable implements AsyncDisposable, Disposable {
   static {
     leaseOf = (conn, signal) => conn.lease(signal);
+    resetOf = (conn) => {
+      for (const ps of conn.#prepared) ps.markFreed();
+      conn.#prepared.clear();
+      return conn.#channel.call('reset', undefined);
+    };
+    // shortcut: a batch that leaves its own transaction open keeps its locks until the connection
+    // is reused or closed; check @@TRANCOUNT on release if idle locks become a problem.
     // Still held: an unfinished transaction or stream owns it, so nobody else could ever use it.
     reusableOf = (conn) => !conn.isClosed() && !conn.#channel.tainted && !conn.#mutex.held;
   }

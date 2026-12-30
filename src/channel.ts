@@ -182,7 +182,10 @@ export class Channel {
         if (failure) throw failure.error;
         if (res.ok) return res.value as ResultOf<K>;
         const err = this.#error(res.error, site);
-        throw timedOut ? timeoutError(err) : err;
+        if (!timedOut) throw err;
+        // A cancelled batch can leave its transaction, and so its locks, behind.
+        this.#tainted = true;
+        throw timeoutError(err);
       }
       if (this.#signal.dead) {
         this.#fail(new ConnectionClosedError('Connection worker exited'));
@@ -243,7 +246,9 @@ export class Channel {
       // An aborted request rejects with the abort reason, keeping the driver error as cause.
       reject: (e) => {
         clearInterval(timer);
-        reject(signal?.aborted ? withCause(signal.reason, e) : e);
+        if (!signal?.aborted) return reject(e);
+        this.#tainted = true;
+        reject(withCause(signal.reason, e));
       },
       cancel,
       site,

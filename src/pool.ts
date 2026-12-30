@@ -1,5 +1,5 @@
 // pool.ts - a pool of connections, each with its own worker thread.
-import { Connection, connectionLease, connectionReusable } from './connection.ts';
+import { Connection, connectionLease, connectionReset, connectionReusable } from './connection.ts';
 import { lease } from './lease.ts';
 import type { Lease } from './lease.ts';
 import type { ProcCache } from './proc.ts';
@@ -138,23 +138,40 @@ export class Pool extends Queryable implements AsyncDisposable {
   }
 
   async #borrow(signal?: AbortSignal): Promise<Connection> {
-    this.#assertOpen();
-    signal?.throwIfAborted();
-    while (this.#idle.length) {
-      const { conn } = this.#idle.pop()!;
-      if (conn.isClosed()) continue;
-      this.#busy.add(conn);
-      return conn;
-    }
-    if (this.#size() < this.#ceiling) {
-      const conn = await this.#createOrRefill();
-      if (this.#closed) {
-        await conn.close();
-        this.#assertOpen();
+    for (;;) {
+      this.#assertOpen();
+      signal?.throwIfAborted();
+      let conn = this.#idle.pop()?.conn;
+      if (conn) {
+        if (conn.isClosed()) continue;
+        this.#busy.add(conn);
+      } else if (this.#size() < this.#ceiling) {
+        const fresh = await this.#createOrRefill();
+        if (this.#closed) {
+          await fresh.close();
+          this.#assertOpen();
+        }
+        this.#busy.add(fresh);
+        return fresh;
+      } else {
+        conn = await this.#wait(signal);
       }
-      this.#busy.add(conn);
-      return conn;
+      try {
+        await connectionReset(conn);
+      } catch {
+        this.#busy.delete(conn);
+        void conn.close().catch(() => {});
+        // Aborted: this request will not use the freed slot, so a waiter gets it.
+        if (signal?.aborted) this.#refill();
+        continue;
+      }
+      if (!this.#closed && !signal?.aborted) return conn;
+      this.#release(conn);
     }
+  }
+
+  /** Queues until a connection is released to this request. */
+  #wait(signal?: AbortSignal): Promise<Connection> {
     return new Promise<Connection>((resolve, reject) => {
       const waiter: Waiter = { resolve, reject, signal };
       this.#waiters.push(waiter);

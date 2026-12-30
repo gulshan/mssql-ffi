@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Channel } from '../../src/channel.ts';
 import { open, Pool, PoolClosedError } from '../../src/index.ts';
 import { connectionString, skip } from './helpers.ts';
 
@@ -146,5 +147,105 @@ describe.skipIf(skip)('Pool', () => {
     await within(5_000, pool.query('SELECT 1')).catch(() => {});
     const r = await within(5_000, pool.query<{ v: number }>('SELECT 1 AS v'));
     expect(r.first).toEqual([{ v: 1 }]);
+  });
+
+  it('does not run later work inside a transaction a timed out batch left open', async () => {
+    await using other = await open(connectionString);
+    await other.query('CREATE TABLE ##mssql_ffi_reset (n int)');
+    const pool = new Pool({ connectionString, ceiling: 1 });
+    await expect(
+      pool.query(
+        "BEGIN TRAN; INSERT ##mssql_ffi_reset VALUES (1); WAITFOR DELAY '00:00:10'; COMMIT",
+        [],
+        { timeoutMs: 500 },
+      ),
+    ).rejects.toThrow(/timeout/);
+    const r = await pool.query<{ n: number }>(
+      'SELECT @@TRANCOUNT AS n; INSERT ##mssql_ffi_reset VALUES (2)',
+    );
+    expect(r.first).toEqual([{ n: 0 }]);
+    await pool.close();
+    const rows = await within(5_000, other.query('SELECT n FROM ##mssql_ffi_reset'));
+    expect(rows.first).toEqual([{ n: 2 }]);
+  });
+
+  it('does not keep the locks of a timed out batch while idle', async () => {
+    await using other = await open(connectionString);
+    await other.query('CREATE TABLE ##mssql_ffi_locks (n int)');
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    await expect(
+      pool.query("BEGIN TRAN; INSERT ##mssql_ffi_locks VALUES (1); WAITFOR DELAY '00:00:10'", [], {
+        timeoutMs: 500,
+      }),
+    ).rejects.toThrow(/timeout/);
+    const rows = await other.query('SET LOCK_TIMEOUT 2000; SELECT n FROM ##mssql_ffi_locks');
+    expect(rows.results.flat()).toEqual([]);
+  });
+
+  it('discards a connection after a timed out blocking call', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const borrowed = await pool.acquire();
+    expect(() =>
+      borrowed.connection.querySync("WAITFOR DELAY '00:00:10'", [], { timeoutMs: 200 }),
+    ).toThrow(/timeout/);
+    borrowed.release();
+    expect(pool.status).toMatchObject({ size: 0, idle: 0 });
+    await within(5_000, pool.query('SELECT 1'));
+  });
+
+  it('resets session state before a connection is used again', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    await pool.query('CREATE TABLE #leak (n int); SET ROWCOUNT 1');
+    const r = await pool.query<{ leaked: number | null }>(
+      "SELECT OBJECT_ID('tempdb..#leak') AS leaked FROM (VALUES (1), (2)) v(n)",
+    );
+    expect(r.first).toEqual([{ leaked: null }, { leaked: null }]);
+  });
+
+  it('rolls back a transaction left open by a completed batch on the next use', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    await pool.query('BEGIN TRAN');
+    const r = await pool.query<{ n: number }>('SELECT @@TRANCOUNT AS n');
+    expect(r.first).toEqual([{ n: 0 }]);
+    // The reset must not undo what starting a transaction sets up on the same round trip.
+    await pool.query('CREATE TABLE ##mssql_ffi_tx (n int)');
+    await using tx = await pool.beginTransaction({ isolationLevel: 'SERIALIZABLE' });
+    await tx.query('CREATE TABLE #t (n int)');
+    const inside = await tx.query<{ n: number; level: number }>(
+      'SELECT @@TRANCOUNT AS n, transaction_isolation_level AS level ' +
+        'FROM sys.dm_exec_sessions WHERE session_id = @@SPID',
+    );
+    expect(inside.first).toEqual([{ n: 1, level: 4 }]);
+  });
+
+  it('keeps using one connection, freeing statements its last user prepared', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const first = await pool.acquire();
+    const ps = await first.connection.prepare('SELECT 1 AS v');
+    first.release();
+    await pool.query('SELECT 1');
+    using second = await pool.acquire();
+    expect(second.connection).toBe(first.connection);
+    expect(pool.status.size).toBe(1);
+    expect(ps.freed).toBe(true);
+  });
+
+  it('replaces a connection that cannot be reset', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const first = await pool.acquire();
+    first.release();
+    const call = Channel.prototype.call;
+    const spy = vi.spyOn(Channel.prototype, 'call').mockImplementation(function (
+      this: Channel,
+      ...args: Parameters<Channel['call']>
+    ) {
+      if (args[0] !== 'reset') return call.apply(this, args);
+      spy.mockRestore();
+      return Promise.reject(new Error('reset failed'));
+    });
+    using second = await within(5_000, pool.acquire());
+    expect(second.connection).not.toBe(first.connection);
+    expect(first.connection.isClosed()).toBe(true);
+    expect(pool.status.size).toBe(1);
   });
 });

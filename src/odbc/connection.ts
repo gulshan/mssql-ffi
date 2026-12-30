@@ -194,6 +194,22 @@ export class Connection {
     this.#prepared.delete(id);
   }
 
+  #freePrepared(): void {
+    for (const stmt of this.#prepared.values()) stmt.free();
+    this.#prepared.clear();
+  }
+
+  /**
+   * Hands the session to a new user: with its next request the server rolls back, drops #temp
+   * tables and resets SET options. Prepared statements do not survive that.
+   */
+  reset(): void {
+    // shortcut: the server keeps a batch's SET TRANSACTION ISOLATION LEVEL through a reset;
+    // restoring it costs a round trip per reuse, add that if a user needs it.
+    this.#freePrepared();
+    this.#setAttr(C.SQL_COPT_SS_RESET_CONNECTION, C.SQL_RESET_YES, 'SQLSetConnectAttr(reset)');
+  }
+
   // --- transactions
 
   #setAttr(attr: number, value: bigint, what: string): void {
@@ -240,8 +256,7 @@ export class Connection {
 
   close(): void {
     this.cursorClose();
-    for (const stmt of this.#prepared.values()) stmt.free();
-    this.#prepared.clear();
+    this.#freePrepared();
     const api = odbc();
     // SQLDisconnect refuses (25000) with a transaction open, leaving the session and its locks.
     api.SQLEndTran(C.SQL_HANDLE_DBC, this.#dbc, C.SQL_ROLLBACK);

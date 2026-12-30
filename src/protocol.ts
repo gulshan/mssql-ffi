@@ -43,6 +43,7 @@ export interface CursorOpened {
 export interface Ops {
   open: [{ connectionString: string; loginTimeoutSecs?: number | undefined }, void];
   close: [undefined, void];
+  reset: [undefined, void];
   query: [StatementArgs, WireQueryResult];
   'cursor.open': [StatementArgs, CursorOpened];
   'cursor.fetch': [{ max: number }, CursorBatch];
