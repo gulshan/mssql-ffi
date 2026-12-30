@@ -81,7 +81,7 @@ export class Pool extends Queryable implements AsyncDisposable {
     const missing = this.#floor - this.#size();
     await Promise.all(
       Array.from({ length: Math.max(missing, 0) }, async () => {
-        this.#release(await this.#createOrRefill());
+        this.#release(await this.#createFor());
       }),
     );
     this.#schedule();
@@ -109,20 +109,36 @@ export class Pool extends Queryable implements AsyncDisposable {
     this.#opening++;
     try {
       const { connectionString, ...options } = this.#options;
-      return await Connection.open(connectionString, options);
+      const conn = await Connection.open(connectionString, options);
+      // Busy at once: no gap in which its slot looks free.
+      this.#busy.add(conn);
+      return conn;
     } finally {
       this.#opening--;
     }
   }
 
-  /** `#create` for a caller: when it fails, the slot it held goes to a waiter. */
-  async #createOrRefill(): Promise<Connection> {
-    try {
-      return await this.#create();
-    } catch (e) {
-      this.#refill();
-      throw e;
-    }
+  /**
+   * `#create` for a caller. Aborting stops the wait, not the login: that connection goes to the
+   * pool once open. When the open fails, the slot it held goes to a waiter.
+   */
+  #createFor(signal?: AbortSignal): Promise<Connection> {
+    const { promise, resolve, reject } = Promise.withResolvers<Connection>();
+    const onAbort = (): void => reject(signal!.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    this.#create().then(
+      (conn) => {
+        signal?.removeEventListener('abort', onAbort);
+        if (signal?.aborted) this.#release(conn);
+        else resolve(conn);
+      },
+      (e: unknown) => {
+        signal?.removeEventListener('abort', onAbort);
+        this.#refill();
+        reject(e);
+      },
+    );
+    return promise;
   }
 
   /** Borrows a connection, opening one if below the ceiling, else waiting for one. */
@@ -146,12 +162,12 @@ export class Pool extends Queryable implements AsyncDisposable {
         if (conn.isClosed()) continue;
         this.#busy.add(conn);
       } else if (this.#size() < this.#ceiling) {
-        const fresh = await this.#createOrRefill();
+        const fresh = await this.#createFor(signal);
         if (this.#closed) {
+          this.#busy.delete(fresh);
           await fresh.close();
           this.#assertOpen();
         }
-        this.#busy.add(fresh);
         return fresh;
       } else {
         conn = await this.#wait(signal);

@@ -259,4 +259,45 @@ describe.skipIf(skip)('Pool', () => {
     }
     expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
+
+  it('honours timeoutMs while a connection is being opened', async () => {
+    await using pool = new Pool({
+      connectionString: unreachable,
+      ceiling: 1,
+      loginTimeoutSecs: 4,
+    });
+    const query = pool.query('SELECT 1', [], { timeoutMs: 300 });
+    await expect(within(2_000, query)).rejects.toMatchObject({ name: 'TimeoutError' });
+    // The abandoned open still fails later: its slot is freed and nothing is left unhandled.
+    await expect.poll(() => pool.status.size, { timeout: 20_000 }).toBe(0);
+  });
+
+  it('keeps a connection whose opening request was aborted', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const abandoned = pool.acquire(AbortSignal.timeout(1));
+    await expect(within(2_000, abandoned)).rejects.toMatchObject({ name: 'TimeoutError' });
+    await expect.poll(() => pool.status, { timeout: 10_000 }).toMatchObject({ size: 1, idle: 1 });
+  });
+
+  it('gives a waiter the connection an aborted request was opening', async () => {
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    const abort = new AbortController();
+    const abandoned = pool.acquire(abort.signal);
+    const waiting = pool.acquire();
+    abort.abort();
+    await expect(abandoned).rejects.toMatchObject({ name: 'AbortError' });
+    using _lease = await within(5_000, waiting);
+    expect(pool.status).toMatchObject({ size: 1, busy: 1, waiting: 0 });
+  });
+
+  it('closes a connection that opens after the pool was closed', async () => {
+    const pool = new Pool({ connectionString, ceiling: 1 });
+    const abort = new AbortController();
+    const abandoned = pool.acquire(abort.signal);
+    abort.abort();
+    await expect(abandoned).rejects.toMatchObject({ name: 'AbortError' });
+    await pool.close();
+    await expect.poll(() => pool.status.size, { timeout: 10_000 }).toBe(0);
+    expect(pool.status.idle).toBe(0);
+  });
 });
