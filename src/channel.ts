@@ -204,6 +204,8 @@ export class Channel {
     const site = {};
     Error.captureStackTrace(site, Channel.prototype.call);
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    // Posted before anything is registered: a throwing post must leave nothing behind.
+    this.#worker.postMessage({ id, op, args });
     let onAbort: (() => void) | undefined;
     if (signal) {
       onAbort = () => this.#cancel.cancel(id);
@@ -217,7 +219,6 @@ export class Channel {
       onPartial,
     });
     if (this.#pending.size === 1) this.#worker.ref();
-    this.#worker.postMessage({ id, op, args });
     if (!signal || !onAbort) return promise as Promise<ResultOf<K>>;
     const listener = onAbort;
     return promise.finally(() => signal.removeEventListener('abort', listener)) as Promise<

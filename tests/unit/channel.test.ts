@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Channel, ConnectionBusyError, ConnectionClosedError } from '../../src/channel.ts';
 import type { Partial } from '../../src/protocol.ts';
@@ -100,6 +101,17 @@ describe('Channel.callSync', () => {
     expect(() => channel.closeSync()).toThrow(ConnectionBusyError);
     expect(channel.closed).toBe(false);
     expect(await pending).toBe('slept');
+    expect(channel.callSync('query', query('echo'))).toEqual(query('echo'));
+  });
+
+  it('leaves nothing behind when a request cannot be posted', async () => {
+    channel = new Channel(FAKE);
+    const { signal } = new AbortController();
+    const uncloneable = query((() => {}) as unknown as string);
+    await expect(async () => channel.call('query', uncloneable, signal)).rejects.toThrow(
+      /could not be cloned/,
+    );
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
     expect(channel.callSync('query', query('echo'))).toEqual(query('echo'));
   });
 
