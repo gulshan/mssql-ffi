@@ -28,45 +28,33 @@ export class Transaction extends SyncQueryable implements AsyncDisposable, Dispo
   readonly #outer: Lease;
   readonly #mutex = new Mutex();
   readonly #prepared = new Set<PreparedStatement>();
-  readonly #onEnd: (() => void) | undefined;
   #state: 'active' | 'committed' | 'rolled back' = 'active';
 
-  private constructor(outer: Lease, onEnd: (() => void) | undefined) {
+  private constructor(outer: Lease) {
     super();
     this.#outer = outer;
-    this.#onEnd = onEnd;
   }
 
   /** @internal Takes ownership of `outer`, releasing it when the transaction ends. */
-  static async begin(
-    outer: Lease,
-    options: TransactionOptions = {},
-    onEnd?: () => void,
-  ): Promise<Transaction> {
+  static async begin(outer: Lease, options: TransactionOptions = {}): Promise<Transaction> {
     try {
       await outer.channel.call('tx.begin', { isolationLevel: options.isolationLevel });
     } catch (e) {
       outer.release();
-      onEnd?.();
       throw e;
     }
-    return new Transaction(outer, onEnd);
+    return new Transaction(outer);
   }
 
   /** @internal Blocking `begin`. */
-  static beginSync(
-    outer: Lease,
-    options: TransactionOptions = {},
-    onEnd?: () => void,
-  ): Transaction {
+  static beginSync(outer: Lease, options: TransactionOptions = {}): Transaction {
     try {
       outer.channel.callSync('tx.begin', { isolationLevel: options.isolationLevel });
     } catch (e) {
       outer.release();
-      onEnd?.();
       throw e;
     }
-    return new Transaction(outer, onEnd);
+    return new Transaction(outer);
   }
 
   get active(): boolean {
@@ -168,7 +156,6 @@ export class Transaction extends SyncQueryable implements AsyncDisposable, Dispo
     } finally {
       release();
       this.#outer.release();
-      this.#onEnd?.();
     }
   }
 
@@ -189,7 +176,6 @@ export class Transaction extends SyncQueryable implements AsyncDisposable, Dispo
     } finally {
       release();
       this.#outer.release();
-      this.#onEnd?.();
     }
   }
 

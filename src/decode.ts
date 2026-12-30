@@ -1,5 +1,5 @@
 // decode.ts - wire values -> JS values (Temporal, number/bigint, string decimals).
-import type { ConnectionOptions, Kind, Row, Value, WireResultSet, WireValue } from './types.ts';
+import type { ConnectionOptions, Kind, Row, Value, WireValue } from './types.ts';
 
 export interface DecodeOptions {
   useNumericNumber: boolean;
@@ -92,15 +92,4 @@ export function toObject(names: readonly string[], values: readonly Value[]): Ro
   const row: Row = {};
   for (let i = 0; i < names.length; i++) row[names[i]!] = values[i]!;
   return row;
-}
-
-export function decodeRows(set: WireResultSet, options: DecodeOptions): Row[] {
-  const decs = decoders(set.kinds, options);
-  const names = set.meta.map((m) => m.name);
-  return set.rows.map((r) => toObject(names, decodeRow(r, decs)));
-}
-
-export function decodeRawRows(set: WireResultSet, options: DecodeOptions): Value[][] {
-  const decs = decoders(set.kinds, options);
-  return set.rows.map((r) => decodeRow(r, decs));
 }

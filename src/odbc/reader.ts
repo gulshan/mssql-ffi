@@ -257,11 +257,6 @@ export class RowReader {
     });
   }
 
-  /** Rows fetched per SQLFetch (1 unless every column is bound). */
-  get rowset(): number {
-    return this.#rowset;
-  }
-
   /** The next row, or undefined at the end of the result set. */
   next(): WireValue[] | undefined {
     if (this.#pos >= this.#fetched) {

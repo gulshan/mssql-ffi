@@ -4,7 +4,6 @@
 export const SQL_SUCCESS = 0;
 export const SQL_SUCCESS_WITH_INFO = 1;
 export const SQL_NO_DATA = 100;
-export const SQL_ERROR = -1;
 
 export const SQL_NTS = -3;
 /** Length/indicator values (SQLLEN). */
@@ -28,8 +27,6 @@ export const SQL_ATTR_TXN_ISOLATION = 108;
 export const SQL_IS_UINTEGER = -5;
 export const SQL_IS_POINTER = -4;
 export const SQL_ATTR_QUERY_TIMEOUT = 0;
-export const SQL_ATTR_ROW_BIND_TYPE = 5;
-export const SQL_BIND_BY_COLUMN = 0n;
 export const SQL_ATTR_ROWS_FETCHED_PTR = 26;
 export const SQL_ATTR_ROW_ARRAY_SIZE = 27;
 export const SQL_COPT_SS_RESET_CONNECTION = 1246;

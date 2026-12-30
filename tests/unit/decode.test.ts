@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { kindOf, normalizeDecimal } from '../../src/odbc/columns.ts';
 import * as C from '../../src/odbc/constants.ts';
-import { decodeRawRows, decodeRows } from '../../src/decode.ts';
+import { Collector } from '../../src/collect.ts';
 import type { DecodeOptions } from '../../src/decode.ts';
 import type { ColumnMeta, Kind, WireResultSet, WireValue } from '../../src/types.ts';
 
@@ -22,6 +22,12 @@ function set(
   }));
   return { meta, kinds, rows };
 }
+
+const wire = (s: WireResultSet) => ({ results: [s], counts: [], info: [] });
+const decodeRows = (s: WireResultSet, options: DecodeOptions) =>
+  Collector.rows(options).finish(wire(s)).results[0];
+const decodeRawRows = (s: WireResultSet, options: DecodeOptions) =>
+  Collector.raw(options).finish(wire(s)).results[0]!;
 
 describe('decodeRows', () => {
   it('passes simple values through and keeps NULL', () => {
