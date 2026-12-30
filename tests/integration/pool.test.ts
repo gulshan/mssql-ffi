@@ -315,4 +315,17 @@ describe.skipIf(skip)('Pool', () => {
       spy.mockRestore();
     }
   });
+
+  it('does not take back a connection that reported its session lost', async () => {
+    await using killer = await open(connectionString);
+    await using pool = new Pool({ connectionString, ceiling: 1 });
+    // Held throughout: no reset on borrow, which lets the driver reconnect, can hide the loss.
+    const borrowed = await pool.acquire();
+    const db = borrowed.connection;
+    const { spid } = (await db.query<{ spid: number }>('SELECT @@SPID AS spid')).first[0]!;
+    await killer.query(`KILL ${Number(spid)}`);
+    await expect(within(5_000, db.query('SELECT 1'))).rejects.toMatchObject({ sqlstate: '08S01' });
+    borrowed.release();
+    expect(pool.status).toMatchObject({ size: 0, idle: 0 });
+  });
 });
