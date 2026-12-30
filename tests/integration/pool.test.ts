@@ -318,7 +318,11 @@ describe.skipIf(skip)('Pool', () => {
 
   it('does not take back a connection that reported its session lost', async () => {
     await using killer = await open(connectionString);
-    await using pool = new Pool({ connectionString, ceiling: 1 });
+    // Without ConnectRetryCount=0 the driver can reconnect an idle session, hiding the KILL.
+    await using pool = new Pool({
+      connectionString: `${connectionString};ConnectRetryCount=0`,
+      ceiling: 1,
+    });
     // Held throughout: no reset on borrow, which lets the driver reconnect, can hide the loss.
     const borrowed = await pool.acquire();
     const db = borrowed.connection;
