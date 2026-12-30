@@ -102,6 +102,9 @@ function bytes(v: unknown): Uint8Array {
 function typedValue(type: SqlTypeName, v: unknown): WireValue {
   switch (type) {
     case 'bit':
+      if (v !== true && v !== false && v !== 0 && v !== 1) {
+        throw new RangeError(`Invalid ${type} value ${String(v)}`);
+      }
       return Boolean(v);
     case 'tinyint':
       return int(v, type, 0, 255);

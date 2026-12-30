@@ -92,6 +92,18 @@ describe('typed params', () => {
     expect(encodeParam(sql.BigInt('9223372036854775807')).value).toBe(9223372036854775807n);
   });
 
+  it('accepts only true, false, 0 and 1 for bit', () => {
+    expect([true, false, 1, 0].map((v) => encodeParam(sql.Bit(v)).value)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    for (const v of ['false', '0', 2, '', {}]) {
+      expect(() => encodeParam(sql.Bit(v as never))).toThrow(RangeError);
+    }
+  });
+
   it('converts date/time inputs', () => {
     expect(encodeParam(sql.Date('2024-05-06')).value).toEqual([2024, 5, 6]);
     expect(encodeParam(sql.Time('01:02:03')).value).toEqual([1, 2, 3, 0]);
