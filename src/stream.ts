@@ -1,5 +1,5 @@
 // stream.ts - pull-based row streaming: rows are fetched in batches as the consumer iterates.
-import { decoders, decodeRow, toObject } from './decode.ts';
+import { decoders, decodeRow, rowBuilder } from './decode.ts';
 import type { Lease } from './lease.ts';
 import { encodeParams } from './params.ts';
 import type { CursorBatch, CursorColumns } from './protocol.ts';
@@ -79,7 +79,7 @@ export class QueryStream<T = Row> implements AsyncIterable<T>, AsyncDisposable {
     // One batch is always in flight: the worker reads the next one while rows are consumed.
     let pending = columns ? fetch() : undefined;
     let decs: ReturnType<typeof decoders> = [];
-    let names: string[] = [];
+    let toObject = rowBuilder([]);
     try {
       while (pending && columns) {
         // oxlint-disable-next-line no-await-in-loop -- batches arrive one after another
@@ -90,9 +90,9 @@ export class QueryStream<T = Row> implements AsyncIterable<T>, AsyncDisposable {
         this.info.push(...batch.info);
         if (this.#enter(columns)) {
           decs = decoders(columns.kinds, lease.decode);
-          names = columns.meta.map((m) => m.name);
+          toObject = rowBuilder(columns.meta.map((m) => m.name));
         }
-        for (const r of batch.rows) yield toObject(names, decodeRow(r, decs)) as T;
+        for (const r of batch.rows) yield toObject(decodeRow(r, decs)) as T;
         if (batch.next) columns = batch.next;
       }
     } finally {

@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInThisContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { kindOf, normalizeDecimal } from '../../src/odbc/columns.ts';
 import * as C from '../../src/odbc/constants.ts';
@@ -86,6 +88,43 @@ describe('decodeRows', () => {
 
   it('duplicate column names keep the last value', () => {
     expect(decodeRows(set(['int', 'int'], [[1, 2]], ['a', 'a']), defaults)).toEqual([{ a: 2 }]);
+  });
+
+  it.each([1, 127, 128, 300])('builds separate rows with every key in order (%i columns)', (n) => {
+    const names = Array.from({ length: n }, (_, i) => `c"${i}`);
+    const kinds = names.map((): Kind => 'int');
+    const rows = decodeRows(
+      set(kinds, [names.map((_, i) => i), names.map(() => null)], names),
+      defaults,
+    )!;
+    expect(rows.map((r) => Object.entries(r))).toEqual([
+      names.map((name, i) => [name, i]),
+      names.map((name) => [name, null]),
+    ]);
+  });
+
+  it('keeps a column named __proto__ as a plain value', () => {
+    const [row] = decodeRows(set(['int', 'text'], [[1, 'x']], ['a', '__proto__']), defaults)!;
+    expect(Object.entries(row!)).toEqual([
+      ['a', 1],
+      ['__proto__', 'x'],
+    ]);
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+  });
+
+  it('does not let V8 store wide rows as hash tables', () => {
+    setFlagsFromString('--allow-natives-syntax');
+    const isFast = runInThisContext('(o) => %HasFastProperties(o)') as (o: unknown) => boolean;
+    const kinds = Array.from({ length: 121 }, (_, i): Kind => (i % 2 ? 'text' : 'float'));
+    const row = (k: number) => kinds.map((_, i) => ((i + k) % 11 ? (i % 2 ? 's' : i + 0.5) : null));
+    const rows = decodeRows(
+      set(
+        kinds,
+        Array.from({ length: 50 }, (_, k) => row(k)),
+      ),
+      defaults,
+    )!;
+    expect(rows.every(isFast)).toBe(true);
   });
 });
 

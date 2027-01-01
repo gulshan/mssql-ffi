@@ -1,5 +1,5 @@
 // collect.ts - decodes a statement's result sets, chunk by chunk or all at once.
-import { decoders, decodeRow, toObject } from './decode.ts';
+import { decoders, decodeRow, rowBuilder } from './decode.ts';
 import type { DecodeOptions } from './decode.ts';
 import type { CursorColumns, Partial } from './protocol.ts';
 import type { ColumnMeta, QueryResult, Row, Value, WireQueryResult, WireValue } from './types.ts';
@@ -13,7 +13,7 @@ export interface Collected<R> {
 
 interface Reader {
   decs: ReturnType<typeof decoders>;
-  names: string[];
+  toObject: ReturnType<typeof rowBuilder>;
 }
 
 /**
@@ -46,13 +46,16 @@ export class Collector<R extends Row | Value[]> {
     let reader = this.#readers[set];
     if (!reader) {
       const cols = columns!;
-      reader = { decs: decoders(cols.kinds, this.#decode), names: cols.meta.map((m) => m.name) };
+      reader = {
+        decs: decoders(cols.kinds, this.#decode),
+        toObject: rowBuilder(cols.meta.map((m) => m.name)),
+      };
       this.#readers[set] = reader;
     }
     const out = (this.#sets[set] ??= []);
     for (const row of rows) {
       const values = decodeRow(row, reader.decs);
-      out.push((this.#raw ? values : toObject(reader.names, values)) as R);
+      out.push((this.#raw ? values : reader.toObject(values)) as R);
     }
   }
 

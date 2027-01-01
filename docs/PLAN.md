@@ -124,8 +124,9 @@ How the read path works (see `src/odbc/reader.ts`):
 - **Block fetch:** when every column has a bounded size, the columns are bound (`SQLBindCol`) to one off-heap buffer, and a block cursor reads up to 1024 rows (about 4 MB) per `SQLFetch`. Values are decoded from the buffer in JS without any FFI call.
 - **Mixed results:** the driver reports `SQL_GD_BLOCK` but not `SQL_GD_ANY_COLUMN` or `SQL_GD_BOUND`, so `SQLGetData` only works on columns _after_ the last bound one. A result with a `(max)` column therefore binds the columns before it and reads the rest per value.
 - **Per-value reads:** `SQLGetData` takes raw addresses (`getRawPointer`) into a long-lived scratch buffer instead of Buffer arguments, which makes each call about 28% cheaper.
-- **Transfer to the main thread:** query results go out in chunks of about 32k values (`partial` messages), so decoding on the main thread overlaps the worker's fetch.
+- **Transfer to the main thread:** query results go out in chunks of about 8k values (`partial` messages), so decoding on the main thread overlaps the worker's fetch.
 - **Back-pressure:** at most 4 chunks may be undecoded at once, enforced with `Atomics.wait` on a SharedArrayBuffer (`src/flow.ts`). Node delivers queued messages in one go, so this keeps the event loop responsive and memory bounded.
+- **Row objects:** rows are copies of a template object that already has every column (`rowBuilder` in `src/decode.ts`). Filling an empty object key by key makes V8 store it as a hash table: 6.2 KB instead of 1.0 KB per row at 121 columns. Rows with more than 127 columns still are hash tables.
 - **Streams prefetch:** `stream()` always keeps one `cursor.fetch` in flight, so the worker reads the next batch while the caller consumes the current one. On an early `break` the in-flight batch lands before the cursor closes.
 
 The remaining event-loop pauses (about 50–200 ms) are V8 major GCs of large dropped results, not message handling.

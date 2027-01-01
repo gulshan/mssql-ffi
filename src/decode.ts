@@ -87,9 +87,23 @@ export function decodeRow(row: WireValue[], decs: readonly (Decoder | undefined)
   return out;
 }
 
-/** Column names to row object keys. Duplicate names keep the last value, like msnodesqlv8. */
-export function toObject(names: readonly string[], values: readonly Value[]): Row {
-  const row: Row = {};
-  for (let i = 0; i < names.length; i++) row[names[i]!] = values[i]!;
-  return row;
+// shortcut: wider rows stay hash tables, as copying the template gets slow there; revisit if
+// results with more columns than this use too much memory.
+const MAX_TEMPLATE_COLUMNS = 127;
+
+/**
+ * Builds row objects keyed by column name. Duplicate names keep the last value, like msnodesqlv8.
+ *
+ * Rows are copies of a template that already has every key: V8 turns an object that gains more
+ * than about 12 computed keys into a hash table, which takes several times the memory.
+ */
+export function rowBuilder(names: readonly string[]): (values: readonly Value[]) => Row {
+  const keys = names.length > MAX_TEMPLATE_COLUMNS ? [] : names;
+  // JSON.parse, as it creates all keys at once.
+  const template = JSON.parse(`{${keys.map((k) => `${JSON.stringify(k)}:null`).join()}}`) as Row;
+  return (values) => {
+    const row = { ...template };
+    for (let i = 0; i < names.length; i++) row[names[i]!] = values[i]!;
+    return row;
+  };
 }

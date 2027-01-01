@@ -13,8 +13,11 @@ import { RowReader } from './reader.ts';
 /** SQLSTATE of "string data, right truncated" (a partial SQLGetData read). */
 const TRUNCATED = '01004';
 
-/** Values per partial result message sent while collecting. */
-const PARTIAL_VALUES = 32_768;
+/**
+ * Values per partial result message sent while collecting. Larger messages are no faster, and
+ * the rows of one outlive the worker's young generation, which grows its heap.
+ */
+const PARTIAL_VALUES = 8192;
 
 /** Receives rows of result set `set` as they are read; `columns` comes with its first rows. */
 export type OnRows = (set: number, columns: Columns | undefined, rows: WireValue[][]) => void;
