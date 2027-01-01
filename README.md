@@ -140,6 +140,10 @@ A blocking call never waits for async work on the same connection, since that wo
 
 Operations are published on the `diagnostics_channel` tracing channel `mssql-ffi:query` (`TRACE_CHANNEL`). The context is `{ operation, sql, params }`, plus `sync: true` for blocking calls, which are traced with `traceSync`.
 
+## For coding agents
+
+The package ships an [agent skill](skills/mssql-ffi/SKILL.md) with the parts of the API that are easy to get wrong when you know `mssql` or `msnodesqlv8`. It is at `node_modules/mssql-ffi/skills/mssql-ffi/SKILL.md`. Most agents do not look there by themselves: mention the file in your agent instructions, or link it with a tool such as [skills-npm](https://github.com/antfu/skills-npm).
+
 ## Development
 
 ```bash
@@ -155,7 +159,7 @@ pnpm check                # format, lint, typecheck, test, build (+ publint, att
 | `build` / `dev`                               | tsdown (ESM only, `.d.mts`, publint + attw) |
 | `lint` / `lint:fix`                           | oxlint                                      |
 | `fmt` / `fmt:check`                           | oxfmt                                       |
-| `typecheck`                                   | `tsc` (no emit)                             |
+| `typecheck`                                   | `tsrs` (no emit)                            |
 | `test:unit` / `test:integration` / `coverage` | vitest projects, v8 coverage                |
 | `probe` / `demo`                              | development helpers                         |
 
